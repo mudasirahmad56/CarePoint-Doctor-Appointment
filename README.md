@@ -106,21 +106,7 @@ CarePoint
 
 ## 📱 Screenshots
 
-Screenshots of the application will be added here.
-
-Suggested screenshots:
-
-- Welcome / Role Selection Screen
-- Patient Login Screen
-- Patient Registration Screen
-- Doctor Login Screen
-- Doctor Registration Screen
-- Patient Dashboard
-- Doctor Dashboard
-- Admin Login Screen
-- Admin Dashboard
-
----
+Screenshots of the CarePoint application will be added soon.
 
 ## ⚙️ Installation and Setup
 
