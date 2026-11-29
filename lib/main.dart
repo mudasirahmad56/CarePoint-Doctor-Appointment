@@ -424,8 +424,8 @@ class DoctorDashboard extends StatelessWidget {
   }
 }
 
-// DOCTOR MODEL
 class Doctor {
+  final String id;
   final String name;
   final String specialty;
   final String experience;
@@ -433,16 +433,60 @@ class Doctor {
   final String fee;
   final String initials;
   final IconData icon;
+  final String qualification;
+  final String hospital;
+  final String city;
 
   const Doctor({
+    this.id = '',
     required this.name,
     required this.specialty,
-    required this.experience,
-    required this.rating,
-    required this.fee,
+    this.experience = 'Not specified',
+    this.rating = 'New',
+    this.fee = 'Contact clinic',
     required this.initials,
     required this.icon,
+    this.qualification = '',
+    this.hospital = '',
+    this.city = '',
   });
+
+  factory Doctor.fromFirestore(String id, Map<String, dynamic> data) {
+    final name = data['name']?.toString() ?? 'Doctor';
+
+    final specialty = data['specialty']?.toString() ?? 'General Physician';
+
+    return Doctor(
+      id: id,
+      name: name,
+      specialty: specialty,
+      experience: data['experience']?.toString() ?? 'Not specified',
+      rating: data['rating']?.toString() ?? 'New',
+      fee: data['fee']?.toString() ?? 'Contact clinic',
+      initials: name
+          .split(' ')
+          .where((part) => part.isNotEmpty)
+          .map((part) => part[0])
+          .take(2)
+          .join()
+          .toUpperCase(),
+      icon: _doctorIconForSpecialty(specialty),
+      qualification: data['qualification']?.toString() ?? '',
+      hospital: data['hospital']?.toString() ?? '',
+      city: data['city']?.toString() ?? '',
+    );
+  }
+}
+
+IconData _doctorIconForSpecialty(String specialty) {
+  final value = specialty.toLowerCase();
+
+  if (value.contains('cardio')) return Icons.favorite;
+  if (value.contains('neuro')) return Icons.psychology;
+  if (value.contains('derma')) return Icons.face;
+  if (value.contains('dent')) return Icons.health_and_safety;
+
+  return Icons.medical_services;
 }
 
 const List<Doctor> doctors = [
@@ -508,8 +552,40 @@ class MainScreen extends StatefulWidget {
 class _MainScreenState extends State<MainScreen> {
   int selectedIndex = 0;
   final List<Appointment> appointments = [];
+  late final Stream<QuerySnapshot<Map<String, dynamic>>>
+  patientAppointmentsStream = FirebaseFirestore.instance
+      .collection('appointments')
+      .where('patientId', isEqualTo: FirebaseAuth.instance.currentUser!.uid)
+      .snapshots();
 
-  void addAppointment(Appointment appointment) {
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> approvedDoctorsStream =
+      FirebaseFirestore.instance
+          .collection('doctors')
+          .where('verificationStatus', isEqualTo: 'approved')
+          .snapshots();
+
+  Future<void> addAppointment(Appointment appointment) async {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      throw Exception('Please log in before booking an appointment.');
+    }
+
+    await FirebaseFirestore.instance.collection('appointments').add({
+      'patientId': user.uid,
+      'patientEmail': user.email ?? '',
+      'doctorId': appointment.doctor.id,
+      'doctorName': appointment.doctor.name,
+      'doctorSpecialty': appointment.doctor.specialty,
+      'fee': appointment.doctor.fee,
+      'appointmentDate': Timestamp.fromDate(appointment.date),
+      'appointmentTime': appointment.time,
+      'status': 'pending',
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+
+    if (!mounted) return;
+
     setState(() {
       appointments.add(appointment);
       selectedIndex = 2;
@@ -518,18 +594,40 @@ class _MainScreenState extends State<MainScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [
-      HomeTab(
-        onDoctorTap: openDoctor,
-        onSeeAll: () => setState(() => selectedIndex = 1),
-      ),
-      DoctorsTab(onDoctorTap: openDoctor),
-      AppointmentsTab(appointments: appointments),
-      const ProfileTab(),
-    ];
-
     return Scaffold(
-      body: SafeArea(child: pages[selectedIndex]),
+      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: approvedDoctorsStream,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+
+          if (snapshot.hasError) {
+            return Center(
+              child: Text('Unable to load doctors: ${snapshot.error}'),
+            );
+          }
+
+          final approvedDoctors =
+              snapshot.data?.docs.map((document) {
+                return Doctor.fromFirestore(document.id, document.data());
+              }).toList() ??
+              [];
+
+          final pages = [
+            HomeTab(
+              doctors: approvedDoctors,
+              onDoctorTap: openDoctor,
+              onSeeAll: () => setState(() => selectedIndex = 1),
+            ),
+            DoctorsTab(doctors: approvedDoctors, onDoctorTap: openDoctor),
+            AppointmentsTab(appointmentsStream: patientAppointmentsStream),
+            const ProfileTab(),
+          ];
+
+          return SafeArea(child: pages[selectedIndex]);
+        },
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: selectedIndex,
         onDestinationSelected: (index) {
@@ -576,10 +674,16 @@ class _MainScreenState extends State<MainScreen> {
 
 // HOME TAB
 class HomeTab extends StatelessWidget {
+  final List<Doctor> doctors;
   final Function(Doctor) onDoctorTap;
   final VoidCallback onSeeAll;
 
-  const HomeTab({super.key, required this.onDoctorTap, required this.onSeeAll});
+  const HomeTab({
+    super.key,
+    required this.doctors,
+    required this.onDoctorTap,
+    required this.onSeeAll,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -705,12 +809,20 @@ class HomeTab extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 10),
-        ...doctors
-            .take(3)
-            .map(
-              (doctor) =>
-                  DoctorCard(doctor: doctor, onTap: () => onDoctorTap(doctor)),
-            ),
+        if (doctors.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(20),
+            child: Center(child: Text('No approved doctors available yet.')),
+          )
+        else
+          ...doctors
+              .take(3)
+              .map(
+                (doctor) => DoctorCard(
+                  doctor: doctor,
+                  onTap: () => onDoctorTap(doctor),
+                ),
+              ),
       ],
     );
   }
@@ -744,9 +856,14 @@ class SpecialtyItem extends StatelessWidget {
 
 // DOCTORS LIST
 class DoctorsTab extends StatelessWidget {
+  final List<Doctor> doctors;
   final Function(Doctor) onDoctorTap;
 
-  const DoctorsTab({super.key, required this.onDoctorTap});
+  const DoctorsTab({
+    super.key,
+    required this.doctors,
+    required this.onDoctorTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -764,10 +881,22 @@ class DoctorsTab extends StatelessWidget {
         const SizedBox(height: 8),
         const Text('Choose the right specialist for your health.'),
         const SizedBox(height: 20),
-        ...doctors.map(
-          (doctor) =>
-              DoctorCard(doctor: doctor, onTap: () => onDoctorTap(doctor)),
-        ),
+
+        if (doctors.isEmpty)
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.all(25),
+              child: Text(
+                'No approved doctors available yet.',
+                style: TextStyle(color: Colors.grey),
+              ),
+            ),
+          )
+        else
+          ...doctors.map(
+            (doctor) =>
+                DoctorCard(doctor: doctor, onTap: () => onDoctorTap(doctor)),
+          ),
       ],
     );
   }
@@ -850,7 +979,7 @@ class DoctorCard extends StatelessWidget {
 // DOCTOR DETAILS
 class DoctorDetailsScreen extends StatelessWidget {
   final Doctor doctor;
-  final Function(Appointment) onBook;
+  final Future<void> Function(Appointment) onBook;
 
   const DoctorDetailsScreen({
     super.key,
@@ -1070,22 +1199,35 @@ class _BookingScreenState extends State<BookingScreen> {
               width: double.infinity,
               height: 52,
               child: FilledButton(
-                onPressed: () {
-                  widget.onBook(
-                    Appointment(
-                      doctor: widget.doctor,
-                      date: selectedDate,
-                      time: selectedTime,
-                    ),
-                  );
+                onPressed: () async {
+                  final navigator = Navigator.of(context);
+                  final messenger = ScaffoldMessenger.of(context);
 
-                  Navigator.popUntil(context, (route) => route.isFirst);
+                  try {
+                    await widget.onBook(
+                      Appointment(
+                        doctor: widget.doctor,
+                        date: selectedDate,
+                        time: selectedTime,
+                      ),
+                    );
 
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Appointment booked successfully!'),
-                    ),
-                  );
+                    if (!mounted) return;
+
+                    navigator.popUntil((route) => route.isFirst);
+
+                    messenger.showSnackBar(
+                      const SnackBar(
+                        content: Text('Appointment booked successfully!'),
+                      ),
+                    );
+                  } catch (e) {
+                    if (!mounted) return;
+
+                    messenger.showSnackBar(
+                      SnackBar(content: Text('Booking failed: $e')),
+                    );
+                  }
                 },
                 child: const Text('Confirm Appointment'),
               ),
@@ -1099,9 +1241,9 @@ class _BookingScreenState extends State<BookingScreen> {
 
 // MY APPOINTMENTS
 class AppointmentsTab extends StatelessWidget {
-  final List<Appointment> appointments;
+  final Stream<QuerySnapshot<Map<String, dynamic>>> appointmentsStream;
 
-  const AppointmentsTab({super.key, required this.appointments});
+  const AppointmentsTab({super.key, required this.appointmentsStream});
 
   @override
   Widget build(BuildContext context) {
@@ -1119,64 +1261,111 @@ class AppointmentsTab extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 15),
-          if (appointments.isEmpty)
-            const Expanded(
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.calendar_today_outlined,
-                      size: 65,
-                      color: Colors.grey,
-                    ),
-                    SizedBox(height: 15),
-                    Text(
-                      'No appointments yet',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    SizedBox(height: 5),
-                    Text(
-                      'Your booked appointments will appear here.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.grey),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          else
-            Expanded(
-              child: ListView.builder(
-                itemCount: appointments.length,
-                itemBuilder: (context, index) {
-                  final appointment = appointments[index];
 
-                  return Card(
-                    color: Colors.white,
-                    child: ListTile(
-                      leading: const CircleAvatar(
-                        backgroundColor: Color(0xFFE5EFFF),
-                        child: Icon(Icons.medical_services, color: primaryBlue),
-                      ),
-                      title: Text(appointment.doctor.name),
-                      subtitle: Text(
-                        '${appointment.doctor.specialty}\n'
-                        '${appointment.date.day}/${appointment.date.month}/${appointment.date.year} • ${appointment.time}',
-                      ),
-                      isThreeLine: true,
-                      trailing: const Icon(
-                        Icons.check_circle,
-                        color: Colors.green,
-                      ),
+          Expanded(
+            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: appointmentsStream,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+
+                if (snapshot.hasError) {
+                  return Center(
+                    child: Text(
+                      'Unable to load appointments: ${snapshot.error}',
                     ),
                   );
-                },
-              ),
+                }
+
+                final documents = snapshot.data?.docs ?? [];
+
+                if (documents.isEmpty) {
+                  return const Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.calendar_today_outlined,
+                          size: 65,
+                          color: Colors.grey,
+                        ),
+                        SizedBox(height: 15),
+                        Text(
+                          'No appointments yet',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        SizedBox(height: 5),
+                        Text(
+                          'Your booked appointments will appear here.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Colors.grey),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                return ListView.builder(
+                  itemCount: documents.length,
+                  itemBuilder: (context, index) {
+                    final data = documents[index].data();
+
+                    final dateValue = data['appointmentDate'];
+                    final date = dateValue is Timestamp
+                        ? dateValue.toDate()
+                        : DateTime.now();
+
+                    final status = data['status'] ?? 'pending';
+
+                    return Card(
+                      color: Colors.white,
+                      margin: const EdgeInsets.only(bottom: 12),
+                      child: ListTile(
+                        contentPadding: const EdgeInsets.all(12),
+                        leading: const CircleAvatar(
+                          backgroundColor: Color(0xFFE5EFFF),
+                          child: Icon(
+                            Icons.medical_services,
+                            color: primaryBlue,
+                          ),
+                        ),
+                        title: Text(
+                          data['doctorName'] ?? 'Doctor',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        subtitle: Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            '${data['doctorSpecialty'] ?? 'Specialist'}\n'
+                            'Date: ${date.day}/${date.month}/${date.year}\n'
+                            'Time: ${data['appointmentTime'] ?? ''}\n'
+                            'Fee: PKR ${data['fee'] ?? 'Not available'}',
+                          ),
+                        ),
+                        isThreeLine: true,
+                        trailing: Text(
+                          status.toString().toUpperCase(),
+                          style: TextStyle(
+                            color: status == 'accepted'
+                                ? Colors.green
+                                : status == 'rejected'
+                                ? Colors.red
+                                : Colors.orange,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
             ),
+          ),
         ],
       ),
     );

@@ -180,6 +180,7 @@ class _AuthScreenState extends State<AuthScreen> {
   final _pmdcController = TextEditingController();
   final _hospitalController = TextEditingController();
   final _cityController = TextEditingController();
+  final _feeController = TextEditingController();
 
   bool isLogin = true;
   bool isLoading = false;
@@ -209,6 +210,7 @@ class _AuthScreenState extends State<AuthScreen> {
     _pmdcController.dispose();
     _hospitalController.dispose();
     _cityController.dispose();
+    _feeController.dispose();
     super.dispose();
   }
 
@@ -348,6 +350,7 @@ class _AuthScreenState extends State<AuthScreen> {
             'qualification': _qualificationController.text.trim(),
             'pmdcNumber': _pmdcController.text.trim(),
             'hospital': _hospitalController.text.trim(),
+            'fee': _feeController.text.trim(),
             'city': _cityController.text.trim(),
             'verificationStatus': 'pending',
             'createdAt': FieldValue.serverTimestamp(),
@@ -499,6 +502,24 @@ class _AuthScreenState extends State<AuthScreen> {
                         label: 'City',
                         icon: Icons.location_city_outlined,
                         validator: (v) => requiredValidator(v, 'your city'),
+                      ),
+                      // Consultation Fee field
+                      buildField(
+                        controller: _feeController,
+                        label: 'Consultation Fee (PKR)',
+                        icon: Icons.payments_outlined,
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) {
+                            return 'Please enter consultation fee';
+                          }
+
+                          if (double.tryParse(v.trim()) == null ||
+                              double.parse(v.trim()) <= 0) {
+                            return 'Enter a valid fee';
+                          }
+
+                          return null;
+                        },
                       ),
 
                       Container(
