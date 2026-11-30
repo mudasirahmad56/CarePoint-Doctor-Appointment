@@ -1,0 +1,243 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Trusted admin check: Firebase Auth custom claim OR server-managed admins/{uid} doc.
+    // Never trusts a client-writable role field in users/{uid}.
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.admin == true ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Trusted admin registry: managed exclusively via Firebase Console / Admin SDK.
+    match /admins/{adminId} {
+      allow get: if isOwner(adminId);
+      allow list, create, update, delete: if false;
+    }
+
+    // User accounts (patients, doctors, admins).
+    match /users/{uid} {
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasAll(['name', 'email', 'role'])
+        && request.resource.data.role in ['patient', 'doctor']
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.email is string
+        && (!('isActive' in request.resource.data) || request.resource.data.isActive == true);
+
+      allow update: if isAdmin() || (
+        isOwner(uid)
+        && request.resource.data.role == resource.data.role
+        && (!('isActive' in resource.data) || request.resource.data.isActive == resource.data.isActive)
+      );
+
+      allow delete: if false;
+    }
+
+    // Doctor professional profiles.
+    // Note: document ID == doctor's Firebase Auth UID == appointment.doctorId.
+    match /doctors/{doctorId} {
+      allow read: if resource.data.verificationStatus == 'approved'
+        || isOwner(doctorId)
+        || isAdmin();
+
+      allow create: if isOwner(doctorId)
+        && request.resource.data.keys().hasAll([
+          'name', 'email', 'specialty', 'qualification', 'pmdcNumber', 'hospital', 'city', 'verificationStatus'
+        ])
+        && request.resource.data.verificationStatus == 'pending';
+
+      allow update: if isAdmin() || (
+        isOwner(doctorId)
+        && request.resource.data.verificationStatus == resource.data.verificationStatus
+        && request.resource.data.pmdcNumber == resource.data.pmdcNumber
+        && (!('reviewedAt' in resource.data) || request.resource.data.reviewedAt == resource.data.reviewedAt)
+      ) || (
+        // Allow rating summary update solely as part of an authenticated review submission.
+        isSignedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'ratingCount', 'averageRating', 'rating', 'updatedAt'
+        ])
+        && request.resource.data.ratingCount is int
+        && request.resource.data.ratingCount == resource.data.get('ratingCount', 0) + 1
+        && request.resource.data.averageRating is number
+        && request.resource.data.averageRating >= 1
+        && request.resource.data.averageRating <= 5
+      );
+
+      allow delete: if false;
+    }
+
+    // Appointments collection.
+    match /appointments/{appointmentId} {
+      allow read: if isAdmin()
+        || (isSignedIn() && (
+          resource.data.patientId == request.auth.uid ||
+          resource.data.doctorId == request.auth.uid
+        ));
+
+      allow create: if isSignedIn()
+        && request.resource.data.patientId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && (!('paymentStatus' in request.resource.data) || request.resource.data.paymentStatus == 'unpaid')
+        && request.resource.data.keys().hasAll([
+          'patientId', 'patientEmail', 'doctorId', 'doctorName', 'appointmentDate', 'appointmentTime', 'status'
+        ])
+        && request.resource.data.doctorId is string
+        && exists(/databases/$(database)/documents/doctors/$(request.resource.data.doctorId))
+        && get(/databases/$(database)/documents/doctors/$(request.resource.data.doctorId)).data.verificationStatus == 'approved';
+
+      allow update: if (
+        // Assigned doctor accepts or rejects a pending appointment, without tampering with ownership/fee/payment.
+        isSignedIn()
+        && resource.data.doctorId == request.auth.uid
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['accepted', 'rejected']
+        && request.resource.data.patientId == resource.data.patientId
+        && request.resource.data.doctorId == resource.data.doctorId
+        && request.resource.data.fee == resource.data.fee
+        && request.resource.data.paymentStatus == resource.data.paymentStatus
+        && request.resource.data.appointmentDate == resource.data.appointmentDate
+        && request.resource.data.appointmentTime == resource.data.appointmentTime
+        && request.resource.data.slotId == resource.data.slotId
+      ) || (
+        // Assigned doctor marks prescription issued on an accepted appointment.
+        isSignedIn()
+        && resource.data.doctorId == request.auth.uid
+        && resource.data.status == 'accepted'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hasPrescription', 'updatedAt'])
+        && request.resource.data.hasPrescription == true
+      ) || (
+        // Patient cancels their own pending or accepted appointment.
+        isSignedIn()
+        && resource.data.patientId == request.auth.uid
+        && resource.data.status in ['pending', 'accepted']
+        && request.resource.data.status == 'cancelled'
+        && request.resource.data.patientId == resource.data.patientId
+        && request.resource.data.doctorId == resource.data.doctorId
+        && request.resource.data.fee == resource.data.fee
+        && request.resource.data.paymentStatus == resource.data.paymentStatus
+        && request.resource.data.appointmentDate == resource.data.appointmentDate
+        && request.resource.data.appointmentTime == resource.data.appointmentTime
+        && request.resource.data.slotId == resource.data.slotId
+      ) || (
+        // Patient reschedules their own pending or accepted appointment (returns to pending).
+        isSignedIn()
+        && resource.data.patientId == request.auth.uid
+        && resource.data.status in ['pending', 'accepted']
+        && request.resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'appointmentDate', 'dateKey', 'appointmentTime', 'slotId', 'status', 'rescheduledFrom', 'updatedAt'
+        ])
+        && request.resource.data.patientId == resource.data.patientId
+        && request.resource.data.doctorId == resource.data.doctorId
+        && request.resource.data.fee == resource.data.fee
+        && request.resource.data.paymentStatus == resource.data.paymentStatus
+      ) || (
+        // Patient marks appointment reviewed after creating reviews/{appointmentId}.
+        isSignedIn()
+        && resource.data.patientId == request.auth.uid
+        && resource.data.status == 'accepted'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hasReview', 'updatedAt'])
+        && request.resource.data.hasReview == true
+      ) || (
+        // Admin can cancel appointments without forging payment completion.
+        isAdmin()
+        && request.resource.data.status == 'cancelled'
+        && request.resource.data.paymentStatus == resource.data.paymentStatus
+      );
+
+      allow delete: if false;
+    }
+
+    // Slot lock documents to enforce conflict-free booking atomically.
+    match /appointment_slots/{slotId} {
+      allow read: if isSignedIn();
+
+      allow create: if isSignedIn()
+        && request.resource.data.patientId == request.auth.uid
+        && request.resource.data.status == 'booked'
+        && request.resource.data.keys().hasAll([
+          'doctorId', 'patientId', 'appointmentId', 'dateKey', 'appointmentTime', 'status'
+        ])
+        && !exists(/databases/$(database)/documents/appointment_slots/$(slotId));
+
+      allow update: if false;
+
+      allow delete: if isAdmin()
+        || (isSignedIn() && (
+          resource.data.patientId == request.auth.uid ||
+          resource.data.doctorId == request.auth.uid
+        ));
+    }
+
+    // Digital prescriptions (doc ID == appointmentId).
+    match /prescriptions/{appointmentId} {
+      allow read: if isAdmin()
+        || (isSignedIn() && (
+          resource.data.patientId == request.auth.uid ||
+          resource.data.doctorId == request.auth.uid
+        ));
+
+      allow create, update: if isSignedIn()
+        && request.resource.data.doctorId == request.auth.uid
+        && request.resource.data.appointmentId == appointmentId
+        && exists(/databases/$(database)/documents/appointments/$(appointmentId))
+        && get(/databases/$(database)/documents/appointments/$(appointmentId)).data.doctorId == request.auth.uid
+        && get(/databases/$(database)/documents/appointments/$(appointmentId)).data.status == 'accepted';
+
+      allow delete: if false;
+    }
+
+    // Patient reviews (doc ID == appointmentId).
+    match /reviews/{appointmentId} {
+      allow read: if true;
+
+      allow create: if isSignedIn()
+        && request.resource.data.patientId == request.auth.uid
+        && request.resource.data.appointmentId == appointmentId
+        && request.resource.data.rating is int
+        && request.resource.data.rating >= 1
+        && request.resource.data.rating <= 5
+        && !exists(/databases/$(database)/documents/reviews/$(appointmentId))
+        && exists(/databases/$(database)/documents/appointments/$(appointmentId))
+        && get(/databases/$(database)/documents/appointments/$(appointmentId)).data.patientId == request.auth.uid
+        && get(/databases/$(database)/documents/appointments/$(appointmentId)).data.status == 'accepted';
+
+      allow update, delete: if false;
+    }
+
+    // In-app notifications.
+    match /notifications/{notificationId} {
+      allow read: if isSignedIn() && resource.data.recipientId == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && request.resource.data.senderId == request.auth.uid
+        && request.resource.data.keys().hasAll([
+          'recipientId', 'senderId', 'title', 'body', 'type', 'isRead'
+        ])
+        && request.resource.data.isRead == false;
+
+      allow update: if isSignedIn()
+        && resource.data.recipientId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead'])
+        && request.resource.data.isRead == true;
+
+      allow delete: if isSignedIn() && resource.data.recipientId == request.auth.uid;
+    }
+  }
+}

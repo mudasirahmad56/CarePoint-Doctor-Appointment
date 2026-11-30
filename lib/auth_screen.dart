@@ -1,8 +1,9 @@
-import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
 
-const Color authBlue = Color(0xFF2376E8);
+import 'theme/app_theme.dart';
+import 'utils/formatters.dart';
 
 class RoleSelectionScreen extends StatelessWidget {
   const RoleSelectionScreen({super.key});
@@ -17,67 +18,66 @@ class RoleSelectionScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F8FD),
+      backgroundColor: AppTheme.backgroundColor,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
-            child: Column(
-              children: [
-                const Icon(
-                  Icons.health_and_safety_rounded,
-                  size: 85,
-                  color: authBlue,
-                ),
-                const SizedBox(height: 18),
-                const Text(
-                  'Welcome to CarePoint',
-                  style: TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF172B4D),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Column(
+                children: [
+                  const Icon(
+                    Icons.health_and_safety_rounded,
+                    size: 85,
+                    color: AppTheme.primaryBlue,
                   ),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Your healthcare, made simpler.',
-                  style: TextStyle(color: Colors.grey, fontSize: 15),
-                ),
-                const SizedBox(height: 45),
-
-                _RoleCard(
-                  icon: Icons.person_rounded,
-                  title: 'Continue as Patient',
-                  description: 'Find doctors, explore hospitals and request appointments.',
-                  onTap: () => openAuth(context, 'patient'),
-                ),
-
-                const SizedBox(height: 18),
-
-                _RoleCard(
-                  icon: Icons.medical_services_rounded,
-                  title: 'Continue as Doctor',
-                  description: 'Register your professional profile and manage appointment requests.',
-                  onTap: () => openAuth(context, 'doctor'),
-                ),
-
-                const SizedBox(height: 18),
-
-                _RoleCard(
-                  icon: Icons.admin_panel_settings_rounded,
-                  title: 'Admin Login',
-                  description: 'Access the administration dashboard and manage doctor verification.',
-                  onTap: () => openAuth(context, 'admin'),
-                ),
-
-                const SizedBox(height: 30),
-
-                const Text(
-                  'Trusted healthcare appointment management',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.grey, fontSize: 12),
-                ),
-              ],
+                  const SizedBox(height: 18),
+                  const Text(
+                    'Welcome to CarePoint',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.darkText,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Your healthcare, made simpler.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppTheme.mutedText, fontSize: 15),
+                  ),
+                  const SizedBox(height: 40),
+                  _RoleCard(
+                    icon: Icons.person_rounded,
+                    title: 'Continue as Patient',
+                    description:
+                        'Find doctors, explore clinics and book appointments.',
+                    onTap: () => openAuth(context, 'patient'),
+                  ),
+                  const SizedBox(height: 16),
+                  _RoleCard(
+                    icon: Icons.medical_services_rounded,
+                    title: 'Continue as Doctor',
+                    description: 'Register your professional profile, clinic schedule and manage requests.',
+                    onTap: () => openAuth(context, 'doctor'),
+                  ),
+                  const SizedBox(height: 16),
+                  _RoleCard(
+                    icon: Icons.admin_panel_settings_rounded,
+                    title: 'Admin Login',
+                    description: 'Access the administration dashboard and manage platform verification.',
+                    onTap: () => openAuth(context, 'admin'),
+                  ),
+                  const SizedBox(height: 28),
+                  const Text(
+                    'Trusted healthcare appointment management',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppTheme.mutedText, fontSize: 12),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -112,7 +112,7 @@ class _RoleCard extends StatelessWidget {
           padding: const EdgeInsets.all(22),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: const Color(0xFFE5ECF5)),
+            border: Border.all(color: AppTheme.borderColor),
           ),
           child: Row(
             children: [
@@ -120,10 +120,10 @@ class _RoleCard extends StatelessWidget {
                 height: 58,
                 width: 58,
                 decoration: BoxDecoration(
-                  color: authBlue.withValues(alpha: 0.10),
+                  color: AppTheme.primaryBlue.withValues(alpha: 0.10),
                   borderRadius: BorderRadius.circular(16),
                 ),
-                child: Icon(icon, color: authBlue, size: 30),
+                child: Icon(icon, color: AppTheme.primaryBlue, size: 30),
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -135,14 +135,14 @@ class _RoleCard extends StatelessWidget {
                       style: const TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.bold,
-                        color: Color(0xFF172B4D),
+                        color: AppTheme.darkText,
                       ),
                     ),
                     const SizedBox(height: 6),
                     Text(
                       description,
                       style: const TextStyle(
-                        color: Colors.grey,
+                        color: AppTheme.mutedText,
                         height: 1.4,
                         fontSize: 13,
                       ),
@@ -150,7 +150,11 @@ class _RoleCard extends StatelessWidget {
                   ],
                 ),
               ),
-              const Icon(Icons.arrow_forward_ios, size: 16, color: authBlue),
+              const Icon(
+                Icons.arrow_forward_ios,
+                size: 16,
+                color: AppTheme.primaryBlue,
+              ),
             ],
           ),
         ),
@@ -172,6 +176,7 @@ class _AuthScreenState extends State<AuthScreen> {
   final _formKey = GlobalKey<FormState>();
 
   final _nameController = TextEditingController();
+  final _phoneController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
 
@@ -180,6 +185,8 @@ class _AuthScreenState extends State<AuthScreen> {
   final _pmdcController = TextEditingController();
   final _hospitalController = TextEditingController();
   final _cityController = TextEditingController();
+  final _clinicPhoneController = TextEditingController();
+  final _experienceController = TextEditingController();
   final _feeController = TextEditingController();
 
   bool isLogin = true;
@@ -187,14 +194,11 @@ class _AuthScreenState extends State<AuthScreen> {
   bool obscurePassword = true;
 
   bool get isDoctor => widget.accountType == 'doctor';
-
   bool get isAdmin => widget.accountType == 'admin';
 
   @override
   void initState() {
     super.initState();
-
-    // Admin accounts are login-only.
     if (isAdmin) {
       isLogin = true;
     }
@@ -203,6 +207,7 @@ class _AuthScreenState extends State<AuthScreen> {
   @override
   void dispose() {
     _nameController.dispose();
+    _phoneController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     _specialtyController.dispose();
@@ -210,6 +215,8 @@ class _AuthScreenState extends State<AuthScreen> {
     _pmdcController.dispose();
     _hospitalController.dispose();
     _cityController.dispose();
+    _clinicPhoneController.dispose();
+    _experienceController.dispose();
     _feeController.dispose();
     super.dispose();
   }
@@ -225,18 +232,19 @@ class _AuthScreenState extends State<AuthScreen> {
     required TextEditingController controller,
     required String label,
     required IconData icon,
+    String? hint,
+    TextInputType? keyboardType,
     String? Function(String?)? validator,
   }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 15),
       child: TextFormField(
         controller: controller,
+        keyboardType: keyboardType,
         decoration: InputDecoration(
           labelText: label,
+          hintText: hint,
           prefixIcon: Icon(icon),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(13)),
-          filled: true,
-          fillColor: Colors.white,
         ),
         validator: validator,
       ),
@@ -263,18 +271,14 @@ class _AuthScreenState extends State<AuthScreen> {
         );
 
         final user = credential.user!;
-
         final userSnapshot = await firestore
             .collection('users')
             .doc(user.uid)
             .get();
 
-        // Do not automatically assign a role to an account.
         if (!userSnapshot.exists || userSnapshot.data()?['role'] == null) {
           await auth.signOut();
-
           if (!mounted) return;
-
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text(
@@ -285,27 +289,39 @@ class _AuthScreenState extends State<AuthScreen> {
           return;
         }
 
-        final savedRole = userSnapshot.data()!['role'];
+        final userData = userSnapshot.data()!;
+        final savedRole = userData['role'];
+        final isActive = userData['isActive'] is bool
+            ? userData['isActive'] as bool
+            : true;
+
+        if (!isActive) {
+          await auth.signOut();
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'This account has been deactivated by an administrator.',
+              ),
+            ),
+          );
+          return;
+        }
 
         if (savedRole != 'patient' &&
             savedRole != 'doctor' &&
             savedRole != 'admin') {
           await auth.signOut();
-
           if (!mounted) return;
-
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Invalid account role.')),
           );
           return;
         }
 
-        // The selected login type must match the Firestore role.
         if (savedRole != widget.accountType) {
           await auth.signOut();
-
           if (!mounted) return;
-
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
@@ -318,7 +334,6 @@ class _AuthScreenState extends State<AuthScreen> {
           return;
         }
       } else {
-        // Only Patient and Doctor registration is allowed.
         if (isAdmin) {
           throw Exception('Admin registration is not allowed.');
         }
@@ -330,19 +345,26 @@ class _AuthScreenState extends State<AuthScreen> {
 
         final user = credential.user!;
         final name = _nameController.text.trim();
+        final phone = isDoctor
+            ? _clinicPhoneController.text.trim()
+            : _phoneController.text.trim();
 
         await user.updateDisplayName(name);
 
-        // Save main account information.
         await firestore.collection('users').doc(user.uid).set({
           'name': name,
           'email': user.email,
+          'phone': phone,
           'role': widget.accountType,
+          'isActive': true,
+          'notificationsEnabled': true,
           'createdAt': FieldValue.serverTimestamp(),
         });
 
-        // Save additional doctor information.
         if (isDoctor) {
+          final normalizedFee = FeeHelper.normalizeForStorage(
+            _feeController.text,
+          );
           await firestore.collection('doctors').doc(user.uid).set({
             'name': name,
             'email': user.email,
@@ -350,15 +372,20 @@ class _AuthScreenState extends State<AuthScreen> {
             'qualification': _qualificationController.text.trim(),
             'pmdcNumber': _pmdcController.text.trim(),
             'hospital': _hospitalController.text.trim(),
-            'fee': _feeController.text.trim(),
             'city': _cityController.text.trim(),
+            'clinicPhone': _clinicPhoneController.text.trim(),
+            'experience': _experienceController.text.trim().isEmpty
+                ? 'Not specified'
+                : _experienceController.text.trim(),
+            'fee': normalizedFee,
+            'availableDays': ScheduleHelper.defaultAvailableDays,
+            'availableTimeSlots': ScheduleHelper.defaultAvailableSlots,
             'verificationStatus': 'pending',
             'createdAt': FieldValue.serverTimestamp(),
           });
         }
       }
 
-      // Return to AuthGate after successful authentication.
       if (mounted) {
         Navigator.pop(context);
       }
@@ -385,7 +412,6 @@ class _AuthScreenState extends State<AuthScreen> {
           .showSnackBar(SnackBar(content: Text(message)));
     } catch (e) {
       if (!mounted) return;
-
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('Error: $e')));
     } finally {
@@ -404,10 +430,8 @@ class _AuthScreenState extends State<AuthScreen> {
         : 'Patient';
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F8FD),
+      backgroundColor: AppTheme.backgroundColor,
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF5F8FD),
-        elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: isLoading ? null : () => Navigator.pop(context),
@@ -417,237 +441,245 @@ class _AuthScreenState extends State<AuthScreen> {
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(24, 5, 24, 25),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Icon(
-                    isAdmin
-                        ? Icons.admin_panel_settings_rounded
-                        : Icons.health_and_safety_rounded,
-                    color: authBlue,
-                    size: 70,
-                  ),
-                  const SizedBox(height: 18),
-
-                  Text(
-                    isAdmin
-                        ? 'Admin Login'
-                        : isLogin
-                        ? 'Welcome Back!'
-                        : '$roleName Registration',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 27,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF172B4D),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Icon(
+                      isAdmin
+                          ? Icons.admin_panel_settings_rounded
+                          : Icons.health_and_safety_rounded,
+                      color: AppTheme.primaryBlue,
+                      size: 70,
                     ),
-                  ),
-
-                  const SizedBox(height: 8),
-
-                  Text(
-                    isAdmin
-                        ? 'Sign in to manage CarePoint'
-                        : isLogin
-                        ? 'Login to your $roleName account'
-                        : isDoctor
-                        ? 'Submit your professional details for verification'
-                        : 'Create your patient account',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.grey),
-                  ),
-
-                  const SizedBox(height: 30),
-
-                  if (!isLogin) ...[
-                    buildField(
-                      controller: _nameController,
-                      label: 'Full Name',
-                      icon: Icons.person_outline,
-                      validator: (v) => requiredValidator(v, 'your name'),
+                    const SizedBox(height: 18),
+                    Text(
+                      isAdmin
+                          ? 'Admin Login'
+                          : isLogin
+                          ? 'Welcome Back!'
+                          : '$roleName Registration',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 27,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.darkText,
+                      ),
                     ),
-
-                    if (isDoctor) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      isAdmin
+                          ? 'Sign in with your authorized admin account'
+                          : isLogin
+                          ? 'Login to your $roleName account'
+                          : isDoctor
+                          ? 'Submit your professional details for verification'
+                          : 'Create your patient account',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: AppTheme.mutedText),
+                    ),
+                    const SizedBox(height: 28),
+                    if (!isLogin) ...[
                       buildField(
-                        controller: _specialtyController,
-                        label: 'Medical Specialty',
-                        icon: Icons.medical_services_outlined,
-                        validator: (v) =>
-                            requiredValidator(v, 'your specialty'),
+                        controller: _nameController,
+                        label: 'Full Name',
+                        icon: Icons.person_outline,
+                        validator: (v) => requiredValidator(v, 'your name'),
                       ),
-                      buildField(
-                        controller: _qualificationController,
-                        label: 'Professional Qualification',
-                        icon: Icons.school_outlined,
-                        validator: (v) =>
-                            requiredValidator(v, 'your qualification'),
-                      ),
-                      buildField(
-                        controller: _pmdcController,
-                        label: 'PMDC Registration Number',
-                        icon: Icons.badge_outlined,
-                        validator: (v) =>
-                            requiredValidator(v, 'your PMDC number'),
-                      ),
-                      buildField(
-                        controller: _hospitalController,
-                        label: 'Hospital / Clinic',
-                        icon: Icons.local_hospital_outlined,
-                        validator: (v) => requiredValidator(v, 'your hospital'),
-                      ),
-                      buildField(
-                        controller: _cityController,
-                        label: 'City',
-                        icon: Icons.location_city_outlined,
-                        validator: (v) => requiredValidator(v, 'your city'),
-                      ),
-                      // Consultation Fee field
-                      buildField(
-                        controller: _feeController,
-                        label: 'Consultation Fee (PKR)',
-                        icon: Icons.payments_outlined,
-                        validator: (v) {
-                          if (v == null || v.trim().isEmpty) {
-                            return 'Please enter consultation fee';
-                          }
-
-                          if (double.tryParse(v.trim()) == null ||
-                              double.parse(v.trim()) <= 0) {
-                            return 'Enter a valid fee';
-                          }
-
-                          return null;
-                        },
-                      ),
-
-                      Container(
-                        margin: const EdgeInsets.only(bottom: 16),
-                        padding: const EdgeInsets.all(13),
-                        decoration: BoxDecoration(
-                          color: Colors.orange.withValues(alpha: 0.10),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(Icons.info_outline, color: Colors.orange),
-                            SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                'Doctor accounts require administrator verification before accessing the doctor dashboard.',
-                                style: TextStyle(fontSize: 12, height: 1.4),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ],
-
-                  buildField(
-                    controller: _emailController,
-                    label: 'Email Address',
-                    icon: Icons.email_outlined,
-                    validator: (value) {
-                      if (value == null ||
-                          !RegExp(r'^[^@]+@[^@]+\.[^@]+$')
-                              .hasMatch(value.trim())) {
-                        return 'Enter a valid email address';
-                      }
-                      return null;
-                    },
-                  ),
-
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 22),
-                    child: TextFormField(
-                      controller: _passwordController,
-                      obscureText: obscurePassword,
-                      decoration: InputDecoration(
-                        labelText: 'Password',
-                        prefixIcon: const Icon(Icons.lock_outline),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(13),
-                        ),
-                        filled: true,
-                        fillColor: Colors.white,
-                        suffixIcon: IconButton(
-                          onPressed: () {
-                            setState(() {
-                              obscurePassword = !obscurePassword;
-                            });
-                          },
-                          icon: Icon(
-                            obscurePassword
-                                ? Icons.visibility_off
-                                : Icons.visibility,
+                      if (!isDoctor)
+                        buildField(
+                          controller: _phoneController,
+                          label: 'Phone Number',
+                          hint: 'e.g. +92 300 1234567',
+                          icon: Icons.phone_outlined,
+                          keyboardType: TextInputType.phone,
+                          validator: (v) => PhoneHelper.validateRequired(
+                            v,
+                            label: 'your phone number',
                           ),
                         ),
-                      ),
+                      if (isDoctor) ...[
+                        buildField(
+                          controller: _specialtyController,
+                          label: 'Medical Specialty',
+                          hint: 'e.g. Cardiologist',
+                          icon: Icons.medical_services_outlined,
+                          validator: (v) =>
+                              requiredValidator(v, 'your specialty'),
+                        ),
+                        buildField(
+                          controller: _qualificationController,
+                          label: 'Professional Qualification',
+                          hint: 'e.g. MBBS, FCPS',
+                          icon: Icons.school_outlined,
+                          validator: (v) =>
+                              requiredValidator(v, 'your qualification'),
+                        ),
+                        buildField(
+                          controller: _pmdcController,
+                          label: 'PMDC Registration Number',
+                          icon: Icons.badge_outlined,
+                          validator: (v) =>
+                              requiredValidator(v, 'your PMDC number'),
+                        ),
+                        buildField(
+                          controller: _hospitalController,
+                          label: 'Hospital / Clinic',
+                          icon: Icons.local_hospital_outlined,
+                          validator: (v) =>
+                              requiredValidator(v, 'your hospital'),
+                        ),
+                        buildField(
+                          controller: _cityController,
+                          label: 'City',
+                          icon: Icons.location_city_outlined,
+                          validator: (v) => requiredValidator(v, 'your city'),
+                        ),
+                        buildField(
+                          controller: _clinicPhoneController,
+                          label: 'Clinic Phone Number',
+                          hint: 'e.g. +92 300 1234567',
+                          icon: Icons.phone_outlined,
+                          keyboardType: TextInputType.phone,
+                          validator: (v) => PhoneHelper.validateRequired(
+                            v,
+                            label: 'clinic phone number',
+                          ),
+                        ),
+                        buildField(
+                          controller: _experienceController,
+                          label: 'Experience (Optional)',
+                          hint: 'e.g. 8 years',
+                          icon: Icons.work_history_outlined,
+                        ),
+                        buildField(
+                          controller: _feeController,
+                          label: 'Consultation Fee in PKR (Optional)',
+                          hint: 'Leave blank to display "Contact Clinic"',
+                          icon: Icons.payments_outlined,
+                          keyboardType: TextInputType.number,
+                          validator: (v) {
+                            if (v == null || v.trim().isEmpty) {
+                              return null;
+                            }
+                            final parsed = FeeHelper.parseNumericFee(v);
+                            if (parsed == null) {
+                              return 'Enter a valid positive amount or leave blank';
+                            }
+                            return null;
+                          },
+                        ),
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 16),
+                          padding: const EdgeInsets.all(13),
+                          decoration: BoxDecoration(
+                            color: Colors.orange.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.info_outline, color: Colors.orange),
+                              SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Doctor accounts require administrator verification before accessing the doctor dashboard.',
+                                  style: TextStyle(fontSize: 12, height: 1.4),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                    buildField(
+                      controller: _emailController,
+                      label: 'Email Address',
+                      icon: Icons.email_outlined,
+                      keyboardType: TextInputType.emailAddress,
                       validator: (value) {
-                        if (value == null || value.length < 6) {
-                          return 'Password must be at least 6 characters';
+                        if (value == null ||
+                            !RegExp(r'^[^@]+@[^@]+\.[^@]+$')
+                                .hasMatch(value.trim())) {
+                          return 'Enter a valid email address';
                         }
                         return null;
                       },
                     ),
-                  ),
-
-                  SizedBox(
-                    height: 53,
-                    child: FilledButton(
-                      onPressed: isLoading ? null : submit,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: authBlue,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(13),
-                        ),
-                      ),
-                      child: isLoading
-                          ? const SizedBox(
-                              height: 23,
-                              width: 23,
-                              child: CircularProgressIndicator(
-                                color: Colors.white,
-                                strokeWidth: 2,
-                              ),
-                            )
-                          : Text(
-                              isAdmin
-                                  ? 'Login as Admin'
-                                  : isLogin
-                                  ? 'Login as $roleName'
-                                  : 'Create Account',
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                    ),
-                  ),
-
-                  if (!isAdmin) ...[
-                    const SizedBox(height: 15),
-
-                    TextButton(
-                      onPressed: isLoading
-                          ? null
-                          : () {
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 22),
+                      child: TextFormField(
+                        controller: _passwordController,
+                        obscureText: obscurePassword,
+                        decoration: InputDecoration(
+                          labelText: 'Password',
+                          prefixIcon: const Icon(Icons.lock_outline),
+                          suffixIcon: IconButton(
+                            onPressed: () {
                               setState(() {
-                                isLogin = !isLogin;
-                                _formKey.currentState?.reset();
+                                obscurePassword = !obscurePassword;
                               });
                             },
-                      child: Text(
-                        isLogin
-                            ? "Don't have an account? Register"
-                            : 'Already have an account? Login',
+                            icon: Icon(
+                              obscurePassword
+                                  ? Icons.visibility_off
+                                  : Icons.visibility,
+                            ),
+                          ),
+                        ),
+                        validator: (value) {
+                          if (value == null || value.length < 6) {
+                            return 'Password must be at least 6 characters';
+                          }
+                          return null;
+                        },
                       ),
                     ),
+                    SizedBox(
+                      height: 53,
+                      child: FilledButton(
+                        onPressed: isLoading ? null : submit,
+                        child: isLoading
+                            ? const SizedBox(
+                                height: 23,
+                                width: 23,
+                                child: CircularProgressIndicator(
+                                  color: Colors.white,
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : Text(
+                                isAdmin
+                                    ? 'Login as Admin'
+                                    : isLogin
+                                    ? 'Login as $roleName'
+                                    : 'Create Account',
+                              ),
+                      ),
+                    ),
+                    if (!isAdmin) ...[
+                      const SizedBox(height: 15),
+                      TextButton(
+                        onPressed: isLoading
+                            ? null
+                            : () {
+                                setState(() {
+                                  isLogin = !isLogin;
+                                  _formKey.currentState?.reset();
+                                });
+                              },
+                        child: Text(
+                          isLogin
+                              ? "Don't have an account? Register"
+                              : 'Already have an account? Login',
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),

@@ -1,224 +1,95 @@
-# 🏥 CarePoint – Doctor Appointment App
+# CarePoint – Doctor Appointment App
 
-**CarePoint** is a Flutter-based Doctor Appointment Booking Application designed to make healthcare services more accessible, convenient, and organized. The application provides separate interfaces for Patients, Doctors, and Administrators, with Firebase integration for authentication and data management.
-
-The project aims to simplify the process of finding doctors, managing doctor profiles, and requesting appointments through a clean and user-friendly mobile interface.
+**CarePoint** is a Flutter-based Doctor Appointment Booking System powered by Firebase Authentication and Cloud Firestore, designed with separate real-time experiences for **Patients**, **Doctors**, and **Administrators**.
 
 ---
 
-## 📌 Project Overview
+## Key Features
 
-CarePoint is developed using Flutter and Dart with Firebase Authentication and Cloud Firestore.
+### Patient Module
+- Patient registration (with full name, email, validated phone number) and login.
+- Editable patient profile (`users/{uid}`) including phone number, age, gender, blood group, address, and emergency contact.
+- Browse verified doctors with live search and specialty/city filters.
+- View full doctor profiles (qualification, hospital, city, experience, working days, fee).
+- **Consultation Fee & Contact Clinic**: displays formatted `PKR` consultation fees consistently, or a clickable **Contact Clinic** button that validates and opens the phone dialer (`tel:`) or shows clear feedback if no clinic phone number is available.
+- **Schedule-Aware Atomic Booking**: selects available working days, hides past/already-booked time slots in real time, and reserves slots using a Firestore transaction (`appointment_slots`) to prevent double booking.
+- Track appointments in real time (**All**, **Pending**, **Accepted**, **History**), view full appointment details, and cancel eligible bookings (automatically releasing the slot).
 
-The application follows a role-based authentication approach, allowing patients, doctors, and administrators to access their respective sections.
+### Doctor Module
+- Doctor registration with PMDC number, qualification, specialty, hospital, city, clinic phone, and optional consultation fee.
+- Pending / Approved / Rejected verification gating (`DoctorApprovalScreen`).
+- Tabbed **Doctor Dashboard** with **Pending**, **Accepted**, **Rejected**, **History**, and **Schedule & Profile** sections.
+- Displays full patient information (name, email, clickable phone number) and visit notes.
+- Accept or Reject pending appointments with optional rejection reasons and atomic slot release.
+- Manage working days, available time slots, clinic phone, consultation fee, and clinic bio.
 
-### 🎯 Main Objectives
-
-- Simplify the doctor appointment process.
-- Provide separate dashboards for different user roles.
-- Allow doctors to register and submit their profiles for verification.
-- Enable administrators to review and manage doctor registrations.
-- Provide a modern, responsive, and user-friendly interface.
-
----
-
-## ✨ Features
-
-### 👤 Patient Module
-- Patient registration and login.
-- Patient authentication using Firebase.
-- Browse available doctors.
-- View doctor profiles and specialties.
-- Explore appointment booking options.
-- User-friendly interface and navigation.
-
-### 🩺 Doctor Module
-- Doctor registration and login.
-- Submit professional information.
-- Doctor profile management.
-- Pending verification status after registration.
-- Role-based access to doctor functionality.
-
-### 🛡️ Admin Module
-- Dedicated Admin Login.
-- Admin Dashboard.
-- View doctors awaiting verification.
-- Review doctor registration details.
-- Approve or reject doctor registrations.
-- Manage doctor verification status.
-
-### 🔥 Firebase Integration
-- Firebase Authentication for user registration and login.
-- Cloud Firestore for storing and retrieving user and doctor information.
-- Role-based access and authentication checks.
-- Firebase-powered application data management.
+### Administrator Module
+- Dedicated Admin Login guarded by trusted authorization (`admin: true` Firebase Auth custom claim or server-managed `admins/{uid}` document — never a client-editable role field).
+- Platform statistics overview (total patients, total/approved/pending doctors, total/pending/accepted appointments).
+- Search and filter Doctors, Patients, and Appointments.
+- Review full doctor profiles and Approve/Reject verification requests.
+- Suspend/reactivate user accounts and manage appointments.
 
 ---
 
-## 🛠️ Technologies Used
-
-| Technology | Purpose |
-|---|---|
-| Flutter | Cross-platform application development |
-| Dart | Programming language |
-| Firebase Authentication | User authentication |
-| Cloud Firestore | Cloud database |
-| Material Design | User interface components |
-| Android Studio | Android SDK and development tools |
-| Visual Studio Code | Code editor |
-| Git & GitHub | Version control and project hosting |
-
----
-
-## 🏗️ Application Architecture
-
-CarePoint follows a role-based application structure:
+## Project Structure
 
 ```text
-CarePoint
-│
-├── Authentication
-│   ├── Patient Login
-│   ├── Doctor Login
-│   ├── Patient Registration
-│   └── Doctor Registration
-│
-├── Patient Dashboard
-│   ├── Browse Doctors
-│   ├── Doctor Profiles
-│   └── Appointment Options
-│
-├── Doctor Dashboard
-│   ├── Doctor Profile
-│   └── Verification Status
-│
-├── Admin Dashboard
-│   ├── Pending Doctor Requests
-│   ├── Approve Doctors
-│   └── Reject Doctors
-│
-└── Firebase Backend
-    ├── Firebase Authentication
-    └── Cloud Firestore
+lib/
+├── main.dart                                  # App entry point, theme wiring, AuthGate
+├── auth_screen.dart                           # RoleSelectionScreen & AuthScreen
+├── firebase_options.dart                      # FlutterFire configuration
+├── theme/
+│   └── app_theme.dart                         # Material 3 healthcare blue & white theme
+├── models/
+│   ├── doctor.dart                            # Doctor model & schedule/fee helpers
+│   ├── patient_profile.dart                   # PatientProfile model
+│   └── appointment.dart                       # AppointmentRecord model
+├── services/
+│   └── firestore_service.dart                 # Streams & atomic Firestore transactions
+├── utils/
+│   ├── formatters.dart                        # FeeHelper, PhoneHelper, ScheduleHelper
+│   └── phone_launcher.dart                    # Cross-platform phone dialer helper
+├── widgets/
+│   ├── carepoint_widgets.dart                 # DoctorCard, StatusBadge, ConsultationFeePill, EmptyStateCard
+│   └── appointment_detail_sheet.dart          # Shared appointment detail modal
+└── screens/
+    ├── patient/
+    │   ├── patient_main_screen.dart           # HomeTab, DoctorsTab, AppointmentsTab, ProfileTab
+    │   ├── doctor_details_screen.dart         # Full doctor & clinic profile + Contact Clinic
+    │   ├── booking_screen.dart                # Real-time slot availability & booking
+    │   └── patient_profile_edit_screen.dart   # Edit patient personal & contact details
+    ├── doctor/
+    │   └── doctor_dashboard.dart              # Tabbed appointments + schedule & clinic editor
+    └── admin/
+        └── admin_dashboard.dart               # Overview stats, doctor verification, user & booking management
 ```
 
 ---
 
-## 📱 Screenshots
+## Firebase Console Setup Required
 
-Screenshots of the CarePoint application will be added soon.
+Before running in production or testing all roles on a live Firebase project:
 
-## ⚙️ Installation and Setup
+1. **Deploy Firestore Security Rules**:
+   - Deploy `firestore.rules` (configured in `firebase.json`) using Firebase CLI (`firebase deploy --only firestore:rules`) or paste `firestore.rules` into **Firebase Console → Firestore Database → Rules**.
+2. **Authorize Administrator Accounts Securely**:
+   - Create the admin user in **Firebase Console → Authentication** and create `users/{uid}` with `role: "admin"`.
+   - Grant trusted admin authorization using either:
+     - **Option A (No server code needed)**: Create a document in Firestore `admins/{adminUid}` (e.g. `{ "enabled": true }`).
+     - **Option B (Recommended for production)**: Set Firebase Auth custom claim `{ "admin": true }` via Firebase Admin SDK.
+   - Note: Signing in as an admin without either `admins/{uid}` or the `admin: true` claim will display your UID and exact authorization steps rather than granting access.
+3. **Optional Phase 5 Integrations (Require Your Credentials)**:
+   - **Push Notifications (FCM)**: Add `firebase_messaging`, configure APNs/Android notification channels in Firebase Console, and deploy a Cloud Function to send push notifications when appointment status changes.
+   - **Online Payments**: Configure a real payment provider (e.g., Stripe, JazzCash, EasyPaisa) with server-side webhook verification before updating `paymentStatus` to `'paid'`. Until configured, CarePoint clearly labels fees as payable at the clinic.
 
-Follow these steps to run CarePoint locally.
+---
 
-### 1. Clone the Repository
-
-```bash
-git clone https://github.com/mudasirahmad56/CarePoint-Doctor-Appointment.git
-```
-
-### 2. Navigate to the Project Directory
-
-```bash
-cd CarePoint-Doctor-Appointment
-```
-
-### 3. Install Dependencies
+## Running & Testing
 
 ```bash
 flutter pub get
-```
-
-### 4. Configure Firebase
-
-This project uses Firebase Authentication and Cloud Firestore.
-
-To configure Firebase for your environment:
-
-1. Create a Firebase project in the Firebase Console.
-2. Register your Android application.
-3. Configure Firebase using FlutterFire CLI.
-4. Generate your Firebase configuration file.
-5. Enable Email/Password authentication.
-6. Create a Cloud Firestore database.
-7. Configure appropriate Firestore security rules.
-
-Firebase configuration files may need to be generated locally depending on your environment.
-
-### 5. Run the Application
-
-```bash
+flutter analyze
+flutter test
 flutter run
 ```
-
----
-
-## 🔐 Security
-
-- Firebase Authentication is used for user authentication.
-- Application roles are checked against Firestore user records.
-- Doctor registrations require administrator verification.
-- Firestore security rules should be configured to protect user and doctor information.
-- Never upload Firebase Admin SDK private keys, service-account credentials, passwords, or other sensitive information to a public repository.
-
----
-
-## 🚀 Future Improvements
-
-The following features are planned for future development:
-
-- [ ] Complete appointment booking workflow.
-- [ ] Store appointment requests permanently in Firestore.
-- [ ] Doctor availability and scheduling system.
-- [ ] Appointment approval and rejection.
-- [ ] Patient appointment history.
-- [ ] Doctor profile editing.
-- [ ] Push notifications.
-- [ ] Search and filter doctors by specialty.
-- [ ] Patient and doctor profile management.
-- [ ] Improved admin analytics dashboard.
-- [ ] Payment integration.
-- [ ] App deployment and release.
-
----
-
-## 🎓 Project Information
-
-**Project Name:** CarePoint – Doctor Appointment App
-
-**Project Type:** Mobile Application
-
-**Development Framework:** Flutter
-
-**Backend Services:** Firebase Authentication & Cloud Firestore
-
-**Platform:** Android (with Flutter cross-platform support)
-
-**Developer:** Mudasir Ahmad
-
-**GitHub:** [mudasirahmad56](https://github.com/mudasirahmad56)
-
-**Repository:** [CarePoint-Doctor-Appointment](https://github.com/mudasirahmad56/CarePoint-Doctor-Appointment)
-
----
-
-## 🤝 Contributions
-
-Contributions, suggestions, and feedback are welcome!
-
-If you find an issue or have an idea to improve CarePoint, feel free to open an issue or submit a pull request.
-
----
-
-## 📄 License
-
-This project is currently available for educational and learning purposes. A formal open-source license can be added in the future.
-
----
-
-## ⭐ Support
-
-If you find this project interesting, consider giving the repository a ⭐ on GitHub.
-
-**CarePoint – Making Doctor Appointments Simpler and More Accessible.** 🏥💙
