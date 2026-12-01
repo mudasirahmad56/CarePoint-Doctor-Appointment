@@ -2,17 +2,21 @@ import 'package:flutter/material.dart';
 
 import '../../models/patient_profile.dart';
 import '../../services/firestore_service.dart';
+import '../../services/profile_image_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
+import '../../widgets/profile_photo_picker.dart';
 
 class PatientProfileEditScreen extends StatefulWidget {
   final PatientProfile profile;
   final FirestoreService firestoreService;
+  final ProfileImageService? imageService;
 
   const PatientProfileEditScreen({
     super.key,
     required this.profile,
     required this.firestoreService,
+    this.imageService,
   });
 
   @override
@@ -28,6 +32,7 @@ class _PatientProfileEditScreenState extends State<PatientProfileEditScreen> {
   late final TextEditingController _bloodGroupController;
   late final TextEditingController _addressController;
   late final TextEditingController _emergencyContactController;
+  late String _profileImageUrl;
   late String _gender;
   bool _saving = false;
 
@@ -46,6 +51,7 @@ class _PatientProfileEditScreenState extends State<PatientProfileEditScreen> {
     _emergencyContactController = TextEditingController(
       text: widget.profile.emergencyContact,
     );
+    _profileImageUrl = widget.profile.profileImageUrl;
     _gender = _genderOptions.contains(widget.profile.gender)
         ? widget.profile.gender
         : '';
@@ -106,6 +112,29 @@ class _PatientProfileEditScreenState extends State<PatientProfileEditScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
+                  Center(
+                    child: Column(
+                      children: [
+                        ProfilePhotoAvatar(
+                          uid: widget.profile.uid,
+                          initials: widget.profile.initials,
+                          imageUrl: _profileImageUrl,
+                          radius: 44,
+                          imageService: widget.imageService,
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Tap camera icon to change photo (saved on this device only)',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: AppTheme.mutedText,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 18),
                   TextFormField(
                     controller: _nameController,
                     decoration: const InputDecoration(
@@ -164,6 +193,7 @@ class _PatientProfileEditScreenState extends State<PatientProfileEditScreen> {
                       Expanded(
                         child: DropdownButtonFormField<String>(
                           initialValue: _gender,
+                          isExpanded: true,
                           decoration: const InputDecoration(
                             labelText: 'Gender',
                             prefixIcon: Icon(Icons.wc_outlined),

@@ -60,9 +60,8 @@ class _ReviewDialogState extends State<ReviewDialog> {
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not submit review: $e')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Could not submit review: $e')));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -80,10 +79,14 @@ class _ReviewDialogState extends State<ReviewDialog> {
             children: List.generate(5, (index) {
               final star = index + 1;
               return IconButton(
-                onPressed: _submitting ? null : () => setState(() => _rating = star),
+                onPressed: _submitting
+                    ? null
+                    : () => setState(() => _rating = star),
                 icon: Icon(
-                  star <= _rating ? Icons.star_rounded : Icons.star_border_rounded,
-                  color: Colors.orange,
+                  star <= _rating
+                      ? Icons.star_rounded
+                      : Icons.star_border_rounded,
+                  color: AppTheme.starAmber,
                   size: 32,
                 ),
               );
@@ -151,8 +154,7 @@ class BillingHistoryScreen extends StatelessWidget {
                 child: EmptyStateCard(
                   icon: Icons.receipt_long_outlined,
                   title: 'No billing records yet',
-                  message:
-                      'Saved consultation fees and payment statuses for your bookings will appear here.',
+                  message: 'Saved consultation fees and payment statuses for your bookings will appear here.',
                 ),
               ),
             );

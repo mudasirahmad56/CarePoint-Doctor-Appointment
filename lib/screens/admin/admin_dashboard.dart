@@ -11,6 +11,7 @@ import '../../utils/formatters.dart';
 import '../../utils/phone_launcher.dart';
 import '../../widgets/appointment_detail_sheet.dart';
 import '../../widgets/carepoint_widgets.dart';
+import '../shared/role_profile_screens.dart';
 
 class AdminDashboard extends StatefulWidget {
   final FirestoreService? firestoreService;
@@ -25,6 +26,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
   int _selectedTab = 0;
   bool _checkingAuth = true;
   bool _isTrustedAdmin = false;
+  AdminVerificationResult? _verificationResult;
 
   late final FirestoreService _service =
       widget.firestoreService ?? FirestoreService();
@@ -41,15 +43,17 @@ class _AdminDashboardState extends State<AdminDashboard> {
     if (user == null) {
       setState(() {
         _isTrustedAdmin = false;
+        _verificationResult = null;
         _checkingAuth = false;
       });
       return;
     }
 
-    final trusted = await _service.isTrustedAdmin(user);
+    final result = await _service.checkTrustedAdmin(user);
     if (!mounted) return;
     setState(() {
-      _isTrustedAdmin = trusted;
+      _isTrustedAdmin = result.isAuthorized;
+      _verificationResult = result;
       _checkingAuth = false;
     });
   }
@@ -179,6 +183,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
       return _AdminAuthorizationNotice(
         uid: user?.uid ?? '',
         email: user?.email ?? '',
+        verificationResult: _verificationResult,
         onRetry: _verifyAdmin,
       );
     }
@@ -192,9 +197,19 @@ class _AdminDashboardState extends State<AdminDashboard> {
         ),
         actions: [
           IconButton(
-            tooltip: 'Sign out',
-            icon: const Icon(Icons.logout),
-            onPressed: () => FirebaseAuth.instance.signOut(),
+            tooltip: 'Admin Profile',
+            icon: const Icon(Icons.account_circle_outlined),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => AdminProfileScreen(firestoreService: _service),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Logout',
+            icon: const Icon(Icons.logout_rounded),
+            onPressed: () => AuthSignOutHelper.confirmAndSignOut(context),
           ),
         ],
       ),
@@ -275,8 +290,6 @@ class _AdminDashboardState extends State<AdminDashboard> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedTab,
         onDestinationSelected: (i) => setState(() => _selectedTab = i),
-        backgroundColor: Colors.white,
-        indicatorColor: AppTheme.primaryBlue.withValues(alpha: 0.12),
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.dashboard_outlined),
@@ -415,11 +428,13 @@ class _AdminDashboardState extends State<AdminDashboard> {
 class _AdminAuthorizationNotice extends StatelessWidget {
   final String uid;
   final String email;
+  final AdminVerificationResult? verificationResult;
   final VoidCallback onRetry;
 
   const _AdminAuthorizationNotice({
     required this.uid,
     required this.email,
+    this.verificationResult,
     required this.onRetry,
   });
 
@@ -471,6 +486,13 @@ class _AdminAuthorizationNotice extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          if (verificationResult != null) ...[
+                            Text(
+                              'Firebase Project: ${verificationResult!.projectId}',
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                            const SizedBox(height: 4),
+                          ],
                           Text(
                             'Email: $email',
                             style: const TextStyle(fontSize: 13),
@@ -483,6 +505,17 @@ class _AdminAuthorizationNotice extends StatelessWidget {
                               fontSize: 13,
                             ),
                           ),
+                          if (verificationResult != null) ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              verificationResult!.diagnosticSummary,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: AppTheme.errorRed,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -513,8 +546,9 @@ class _AdminAuthorizationNotice extends StatelessWidget {
                     ),
                     const SizedBox(height: 10),
                     TextButton(
-                      onPressed: () => FirebaseAuth.instance.signOut(),
-                      child: const Text('Sign out'),
+                      onPressed: () =>
+                          AuthSignOutHelper.confirmAndSignOut(context),
+                      child: const Text('Logout'),
                     ),
                   ],
                 ),
@@ -1167,19 +1201,34 @@ class _AdminAppointmentsTab extends StatefulWidget {
 class _AdminAppointmentsTabState extends State<_AdminAppointmentsTab> {
   String _query = '';
   String _statusFilter = 'all';
+  String _doctorFilter = 'all';
+  DateTime? _dateFilter;
 
   @override
   Widget build(BuildContext context) {
     final q = _query.trim().toLowerCase();
+    final doctorNames = <String>{
+      'all',
+      ...widget.appointments
+          .map((a) => a.doctorName)
+          .where((n) => n.isNotEmpty),
+    }.toList();
+    final dateFilterKey = _dateFilter == null
+        ? null
+        : ScheduleHelper.toDateKey(_dateFilter!);
+
     final filtered = widget.appointments.where((a) {
       final matchesStatus = _statusFilter == 'all' || a.status == _statusFilter;
+      final matchesDoctor =
+          _doctorFilter == 'all' || a.doctorName == _doctorFilter;
+      final matchesDate = dateFilterKey == null || a.dateKey == dateFilterKey;
       final matchesQuery =
           q.isEmpty ||
           a.doctorName.toLowerCase().contains(q) ||
           a.patientName.toLowerCase().contains(q) ||
           a.patientEmail.toLowerCase().contains(q) ||
           a.doctorSpecialty.toLowerCase().contains(q);
-      return matchesStatus && matchesQuery;
+      return matchesStatus && matchesDoctor && matchesDate && matchesQuery;
     }).toList();
 
     return Center(
@@ -1205,6 +1254,53 @@ class _AdminAppointmentsTabState extends State<_AdminAppointmentsTab> {
               onChanged: (v) => setState(() => _query = v),
             ),
             const SizedBox(height: 12),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: _dateFilter ?? DateTime.now(),
+                      firstDate: DateTime(2024),
+                      lastDate: DateTime.now().add(const Duration(days: 365)),
+                    );
+                    if (picked != null) {
+                      setState(() => _dateFilter = picked);
+                    }
+                  },
+                  icon: const Icon(Icons.calendar_today, size: 16),
+                  label: Text(
+                    _dateFilter == null
+                        ? 'Filter by Date'
+                        : ScheduleHelper.formatReadableDate(_dateFilter!),
+                  ),
+                ),
+                if (_dateFilter != null)
+                  IconButton(
+                    tooltip: 'Clear date filter',
+                    icon: const Icon(Icons.clear),
+                    onPressed: () => setState(() => _dateFilter = null),
+                  ),
+                DropdownButton<String>(
+                  value: doctorNames.contains(_doctorFilter)
+                      ? _doctorFilter
+                      : 'all',
+                  items: doctorNames
+                      .map(
+                        (d) => DropdownMenuItem(
+                          value: d,
+                          child: Text(d == 'all' ? 'All Doctors' : d),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) => setState(() => _doctorFilter = v ?? 'all'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
@@ -1213,6 +1309,7 @@ class _AdminAppointmentsTabState extends State<_AdminAppointmentsTab> {
                     'all',
                     'pending',
                     'accepted',
+                    'completed',
                     'rejected',
                     'cancelled',
                   ])
@@ -1294,10 +1391,12 @@ class _AdminAnalyticsTab extends StatelessWidget {
     final totalAppts = appointments.length;
     final pendingCount = appointments.where((a) => a.isPending).length;
     final acceptedCount = appointments.where((a) => a.isAccepted).length;
+    final completedCount = appointments.where((a) => a.isCompleted).length;
     final rejectedCount = appointments.where((a) => a.isRejected).length;
     final cancelledCount = appointments.where((a) => a.isCancelled).length;
-    final prescriptionCount =
-        appointments.where((a) => a.hasPrescription).length;
+    final prescriptionCount = appointments
+        .where((a) => a.hasPrescription)
+        .length;
 
     double scheduledFeeSum = 0;
     int contactClinicCount = 0;
@@ -1307,7 +1406,7 @@ class _AdminAnalyticsTab extends StatelessWidget {
     for (final a in appointments) {
       final fee = FeeHelper.parseNumericFee(a.rawFee);
       if (fee != null) {
-        if (a.isAccepted || a.isPending) {
+        if (a.isAccepted || a.isPending || a.isCompleted) {
           scheduledFeeSum += fee;
         }
       } else {
@@ -1362,6 +1461,12 @@ class _AdminAnalyticsTab extends StatelessWidget {
                       count: acceptedCount,
                       total: totalAppts,
                       color: AppTheme.successGreen,
+                    ),
+                    _ProgressMetricRow(
+                      label: 'Completed',
+                      count: completedCount,
+                      total: totalAppts,
+                      color: AppTheme.completedTeal,
                     ),
                     _ProgressMetricRow(
                       label: 'Pending',
@@ -1450,7 +1555,9 @@ class _AdminAnalyticsTab extends StatelessWidget {
                         style: TextStyle(color: AppTheme.mutedText),
                       )
                     else
-                      ...topSpecialties.take(5).map(
+                      ...topSpecialties
+                          .take(5)
+                          .map(
                             (e) => _ProgressMetricRow(
                               label: e.key,
                               count: e.value,
@@ -1483,7 +1590,9 @@ class _AdminAnalyticsTab extends StatelessWidget {
                         style: TextStyle(color: AppTheme.mutedText),
                       )
                     else
-                      ...topDoctors.take(5).map(
+                      ...topDoctors
+                          .take(5)
+                          .map(
                             (e) => Padding(
                               padding: const EdgeInsets.only(bottom: 8),
                               child: Row(

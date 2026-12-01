@@ -1,95 +1,96 @@
-# CarePoint – Doctor Appointment App
+# CarePoint – Doctor Appointment Booking System
 
-**CarePoint** is a Flutter-based Doctor Appointment Booking System powered by Firebase Authentication and Cloud Firestore, designed with separate real-time experiences for **Patients**, **Doctors**, and **Administrators**.
+**CarePoint** is a complete Flutter and Firebase Healthcare Appointment Booking System built with Flutter, Dart, Firebase Authentication, and Cloud Firestore, delivering dedicated real-time experiences for **Patients**, **Doctors**, and **Administrators**.
 
 ---
 
-## Key Features
+## Core & Advanced Features
 
 ### Patient Module
-- Patient registration (with full name, email, validated phone number) and login.
-- Editable patient profile (`users/{uid}`) including phone number, age, gender, blood group, address, and emergency contact.
-- Browse verified doctors with live search and specialty/city filters.
-- View full doctor profiles (qualification, hospital, city, experience, working days, fee).
-- **Consultation Fee & Contact Clinic**: displays formatted `PKR` consultation fees consistently, or a clickable **Contact Clinic** button that validates and opens the phone dialer (`tel:`) or shows clear feedback if no clinic phone number is available.
-- **Schedule-Aware Atomic Booking**: selects available working days, hides past/already-booked time slots in real time, and reserves slots using a Firestore transaction (`appointment_slots`) to prevent double booking.
-- Track appointments in real time (**All**, **Pending**, **Accepted**, **History**), view full appointment details, and cancel eligible bookings (automatically releasing the slot).
+- **Authentication & Profile**: Patient registration (name, email, validated phone number) and editable personal/health profile (`users/{uid}` — phone, age, gender, blood group, address, emergency contact).
+- **Doctor Discovery**: Live search by name, specialty, hospital, or city, plus interactive specialty and city filters.
+- **Consultation Fee & Contact Clinic**: Displays formatted `PKR` consultation fees consistently across cards, details, booking, and history, or a clickable **Contact Clinic** action that validates clinic phone numbers and launches the phone dialer (`tel:`), showing clear feedback if a clinic has not provided a phone number.
+- **Schedule-Aware Atomic Booking**: Respects doctor working days and blocked/leave dates, disables past or already-booked slots in real time, and reserves slots via a Cloud Firestore transaction (`appointment_slots`) to prevent double booking.
+- **Appointment Management**: Filterable real-time views (**All**, **Pending**, **Accepted**, **History**), detailed appointment sheets, atomic **Rescheduling**, and **Cancellation** (releasing the slot lock).
+- **Digital Prescriptions, Reviews & Billing**: View issued digital prescriptions (`My Prescriptions`), rate & review accepted consultations (1–5 stars), view upcoming appointment reminder banners and in-app notifications, and inspect saved consultation fee / clinic-settlement history (`Consultation Fees & Billing`).
 
 ### Doctor Module
-- Doctor registration with PMDC number, qualification, specialty, hospital, city, clinic phone, and optional consultation fee.
-- Pending / Approved / Rejected verification gating (`DoctorApprovalScreen`).
-- Tabbed **Doctor Dashboard** with **Pending**, **Accepted**, **Rejected**, **History**, and **Schedule & Profile** sections.
-- Displays full patient information (name, email, clickable phone number) and visit notes.
-- Accept or Reject pending appointments with optional rejection reasons and atomic slot release.
-- Manage working days, available time slots, clinic phone, consultation fee, and clinic bio.
+- **Verification Workflow**: Registration with PMDC number, qualification, specialty, hospital, city, clinic phone, and optional fee, gated by `Pending`, `Approved`, and `Rejected` verification states.
+- **Appointment Management**: Tabbed dashboard for **Pending**, **Accepted**, **Rejected**, **History**, and **Schedule** views, displaying patient name, email, clickable phone number, visit notes, and fee.
+- **Accept / Reject & Digital Prescriptions**: Atomic accept/reject actions (with optional rejection reason and automatic slot release on rejection) plus a **Digital Prescription Editor** for accepted appointments.
+- **Availability Calendar & Clinic Profile**: Configure working weekdays, available daily time slots, specific blocked/leave dates (`blockedDates`), clinic phone, consultation fee, and bio.
+- **Reminders & Notifications**: Real-time unread notification center and upcoming 48-hour appointment reminder banner.
 
 ### Administrator Module
-- Dedicated Admin Login guarded by trusted authorization (`admin: true` Firebase Auth custom claim or server-managed `admins/{uid}` document — never a client-editable role field).
-- Platform statistics overview (total patients, total/approved/pending doctors, total/pending/accepted appointments).
-- Search and filter Doctors, Patients, and Appointments.
-- Review full doctor profiles and Approve/Reject verification requests.
-- Suspend/reactivate user accounts and manage appointments.
+- **Trusted Authorization**: Guarded by Firebase Auth custom claim (`admin: true`) or server-managed `admins/{uid}` document — never a user-editable `users/{uid}.role` field.
+- **Overview & Doctor Verification**: Platform stats (total patients, total/approved/pending doctors, total/pending/accepted appointments) and full doctor profile review with Approve/Reject actions.
+- **User & Booking Oversight**: Search and filter Doctors, Patients (including suspend/reactivate account control), and Appointments (with admin cancellation + slot release).
+- **Analytics & Reports**: Visual appointment status breakdown, prescription counts, top booked specialties, most booked doctors, and scheduled consultation fee summaries.
 
 ---
 
-## Project Structure
+## Project Architecture & Firestore Collections
 
 ```text
 lib/
-├── main.dart                                  # App entry point, theme wiring, AuthGate
+├── main.dart                                  # App entry point, Material 3 theme, AuthGate
 ├── auth_screen.dart                           # RoleSelectionScreen & AuthScreen
 ├── firebase_options.dart                      # FlutterFire configuration
-├── theme/
-│   └── app_theme.dart                         # Material 3 healthcare blue & white theme
-├── models/
-│   ├── doctor.dart                            # Doctor model & schedule/fee helpers
-│   ├── patient_profile.dart                   # PatientProfile model
-│   └── appointment.dart                       # AppointmentRecord model
-├── services/
-│   └── firestore_service.dart                 # Streams & atomic Firestore transactions
+├── theme/app_theme.dart                       # Shared blue-and-white healthcare theme
+├── models/                                    # Doctor, PatientProfile, AppointmentRecord, Prescription, DoctorReview, AppNotification
+├── services/firestore_service.dart            # Real-time streams & atomic Firestore transactions
 ├── utils/
 │   ├── formatters.dart                        # FeeHelper, PhoneHelper, ScheduleHelper
-│   └── phone_launcher.dart                    # Cross-platform phone dialer helper
+│   └── phone_launcher.dart                    # Cross-platform phone dialer launcher
 ├── widgets/
-│   ├── carepoint_widgets.dart                 # DoctorCard, StatusBadge, ConsultationFeePill, EmptyStateCard
-│   └── appointment_detail_sheet.dart          # Shared appointment detail modal
+│   ├── carepoint_widgets.dart                 # DoctorCard, StatusBadge, ConsultationFeePill, EmptyStateCard, InfoRow
+│   └── appointment_detail_sheet.dart          # Shared modal detail sheet for all roles
 └── screens/
-    ├── patient/
-    │   ├── patient_main_screen.dart           # HomeTab, DoctorsTab, AppointmentsTab, ProfileTab
-    │   ├── doctor_details_screen.dart         # Full doctor & clinic profile + Contact Clinic
-    │   ├── booking_screen.dart                # Real-time slot availability & booking
-    │   └── patient_profile_edit_screen.dart   # Edit patient personal & contact details
-    ├── doctor/
-    │   └── doctor_dashboard.dart              # Tabbed appointments + schedule & clinic editor
-    └── admin/
-        └── admin_dashboard.dart               # Overview stats, doctor verification, user & booking management
+    ├── patient/                               # MainScreen, HomeTab, DoctorsTab, AppointmentsTab, ProfileTab, DoctorDetailsScreen, BookingScreen, RescheduleScreen, PatientProfileEditScreen, ReviewDialog, BillingHistoryScreen
+    ├── doctor/                                # DoctorDashboard + Schedule & Profile editor
+    ├── admin/                                 # AdminDashboard + Analytics & Reports
+    └── shared/                                # NotificationsScreen, PrescriptionEditorScreen, PrescriptionViewScreen, PatientPrescriptionsScreen
 ```
 
+### Firestore Collections
+- `users/{uid}` — Patient, doctor, and admin profile records (`role`, `isActive`, `phone`, personal info).
+- `admins/{uid}` — Trusted admin registry (read-only for owner; created exclusively via Firebase Console / Admin SDK).
+- `doctors/{uid}` — Doctor profiles (`doctorId == uid == appointment.doctorId`), schedules (`availableDays`, `availableTimeSlots`, `blockedDates`), and rating aggregates (`rating`, `averageRating`, `ratingCount`).
+- `appointments/{id}` — Booking records linking `patientId`, `doctorId`, `slotId`, `status`, `fee`, `paymentStatus`, `hasPrescription`, `hasReview`.
+- `appointment_slots/{doctorId}_{dateKey}_{slotSlug}` — Transactionally locked slot documents preventing double bookings.
+- `prescriptions/{appointmentId}` — Digital prescriptions issued by the assigned doctor for accepted appointments.
+- `reviews/{appointmentId}` — Patient reviews (1 per accepted appointment).
+- `notifications/{id}` — In-app notifications for booking requests, approvals, rejections, cancellations, reschedules, and prescriptions.
+
 ---
 
-## Firebase Console Setup Required
-
-Before running in production or testing all roles on a live Firebase project:
+## Firebase Console Configuration
 
 1. **Deploy Firestore Security Rules**:
-   - Deploy `firestore.rules` (configured in `firebase.json`) using Firebase CLI (`firebase deploy --only firestore:rules`) or paste `firestore.rules` into **Firebase Console → Firestore Database → Rules**.
-2. **Authorize Administrator Accounts Securely**:
+   - Deploy `firestore.rules` (referenced in `firebase.json`) via Firebase CLI:
+     ```bash
+     firebase deploy --only firestore:rules
+     ```
+     Or copy `firestore.rules` into **Firebase Console → Firestore Database → Rules**.
+2. **Authorize Administrator Account(s)**:
    - Create the admin user in **Firebase Console → Authentication** and create `users/{uid}` with `role: "admin"`.
-   - Grant trusted admin authorization using either:
-     - **Option A (No server code needed)**: Create a document in Firestore `admins/{adminUid}` (e.g. `{ "enabled": true }`).
-     - **Option B (Recommended for production)**: Set Firebase Auth custom claim `{ "admin": true }` via Firebase Admin SDK.
-   - Note: Signing in as an admin without either `admins/{uid}` or the `admin: true` claim will display your UID and exact authorization steps rather than granting access.
-3. **Optional Phase 5 Integrations (Require Your Credentials)**:
-   - **Push Notifications (FCM)**: Add `firebase_messaging`, configure APNs/Android notification channels in Firebase Console, and deploy a Cloud Function to send push notifications when appointment status changes.
-   - **Online Payments**: Configure a real payment provider (e.g., Stripe, JazzCash, EasyPaisa) with server-side webhook verification before updating `paymentStatus` to `'paid'`. Until configured, CarePoint clearly labels fees as payable at the clinic.
+   - Grant trusted authorization via either:
+     - Creating a document at `admins/{adminUid}` (e.g. `{ "enabled": true }`) in Firestore, **or**
+     - Setting the Firebase Auth custom claim `{ "admin": true }` using the Firebase Admin SDK.
+3. **Optional Future Integrations (Require Credentials)**:
+   - **OS Push Notifications (FCM)**: Add `firebase_messaging`, configure APNs/Android push credentials in Firebase Console, and deploy a Cloud Function triggered on `notifications/{id}` or `appointments/{id}`.
+   - **Online Payment Provider**: Configure merchant credentials (e.g., Stripe, JazzCash, EasyPaisa) and server-side webhook verification before updating `paymentStatus` to `'paid'`. Until configured, CarePoint accurately displays saved consultation fees as **Pay at Clinic**.
 
 ---
 
-## Running & Testing
+## Verification & Commands
 
 ```bash
 flutter pub get
+dart format lib test
 flutter analyze
 flutter test
-flutter run
+flutter build web
 ```
+
+See [DEPLOYMENT_AND_TESTING.md](DEPLOYMENT_AND_TESTING.md) for the Firestore Security Rules matrix, automated test summary, and Android/Web release steps.

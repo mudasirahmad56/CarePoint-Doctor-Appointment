@@ -16,7 +16,8 @@ class DoctorDetailsScreen extends StatelessWidget {
     DateTime date,
     String timeSlot,
     String notes,
-  ) onBook;
+  )
+  onBook;
   final FirestoreService? firestoreService;
   final Stream<List<DoctorReview>>? reviewsStream;
 
@@ -30,8 +31,9 @@ class DoctorDetailsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final clinicLabel =
-        doctor.hospital.isNotEmpty ? doctor.hospital : doctor.name;
+    final clinicLabel = doctor.hospital.isNotEmpty
+        ? doctor.hospital
+        : doctor.name;
     final ratingDisplay = doctor.ratingCount > 0
         ? '${doctor.rating} (${doctor.ratingCount})'
         : doctor.rating;
@@ -50,17 +52,11 @@ class DoctorDetailsScreen extends StatelessWidget {
                     padding: const EdgeInsets.all(22),
                     child: Column(
                       children: [
-                        CircleAvatar(
+                        UserAvatar(
+                          initials: doctor.initials,
+                          imageUrl: doctor.profileImageUrl,
                           radius: 48,
-                          backgroundColor: AppTheme.softBlueSurface,
-                          child: Text(
-                            doctor.initials,
-                            style: const TextStyle(
-                              color: AppTheme.primaryBlue,
-                              fontSize: 28,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
+                          fontSize: 28,
                         ),
                         const SizedBox(height: 14),
                         Text(
@@ -151,8 +147,9 @@ class DoctorDetailsScreen extends StatelessWidget {
                         InfoRow(
                           icon: Icons.location_city_outlined,
                           label: 'City',
-                          value:
-                              doctor.city.isEmpty ? 'Not specified' : doctor.city,
+                          value: doctor.city.isEmpty
+                              ? 'Not specified'
+                              : doctor.city,
                         ),
                         if (doctor.clinicAddress.isNotEmpty)
                           InfoRow(
@@ -266,11 +263,12 @@ class DoctorDetailsScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
                 _DoctorReviewsCard(
-                  stream: reviewsStream ??
+                  stream:
+                      reviewsStream ??
                       (doctor.id.isEmpty
                           ? const Stream.empty()
                           : (firestoreService ?? FirestoreService())
-                              .streamDoctorReviews(doctor.id)),
+                                .streamDoctorReviews(doctor.id)),
                 ),
                 const SizedBox(height: 22),
                 SizedBox(
@@ -366,7 +364,7 @@ class _DoctorReviewsCard extends StatelessWidget {
                                     i < r.rating
                                         ? Icons.star_rounded
                                         : Icons.star_border_rounded,
-                                    color: Colors.orange,
+                                    color: AppTheme.starAmber,
                                     size: 16,
                                   ),
                                 ),

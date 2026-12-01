@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/appointment.dart';
 import '../theme/app_theme.dart';
@@ -15,6 +16,7 @@ class AppointmentDetailSheet extends StatelessWidget {
   final VoidCallback? onReschedule;
   final VoidCallback? onAccept;
   final VoidCallback? onReject;
+  final VoidCallback? onMarkCompleted;
   final VoidCallback? onViewPrescription;
   final VoidCallback? onEditPrescription;
   final VoidCallback? onWriteReview;
@@ -28,6 +30,7 @@ class AppointmentDetailSheet extends StatelessWidget {
     this.onReschedule,
     this.onAccept,
     this.onReject,
+    this.onMarkCompleted,
     this.onViewPrescription,
     this.onEditPrescription,
     this.onWriteReview,
@@ -42,6 +45,7 @@ class AppointmentDetailSheet extends StatelessWidget {
     VoidCallback? onReschedule,
     VoidCallback? onAccept,
     VoidCallback? onReject,
+    VoidCallback? onMarkCompleted,
     VoidCallback? onViewPrescription,
     VoidCallback? onEditPrescription,
     VoidCallback? onWriteReview,
@@ -49,7 +53,7 @@ class AppointmentDetailSheet extends StatelessWidget {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: AppTheme.surfaceColor,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -61,6 +65,7 @@ class AppointmentDetailSheet extends StatelessWidget {
         onReschedule: onReschedule,
         onAccept: onAccept,
         onReject: onReject,
+        onMarkCompleted: onMarkCompleted,
         onViewPrescription: onViewPrescription,
         onEditPrescription: onEditPrescription,
         onWriteReview: onWriteReview,
@@ -92,7 +97,7 @@ class AppointmentDetailSheet extends StatelessWidget {
                   width: 42,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: Colors.grey.shade300,
+                    color: AppTheme.borderColor,
                     borderRadius: BorderRadius.circular(10),
                   ),
                 ),
@@ -262,6 +267,46 @@ class AppointmentDetailSheet extends StatelessWidget {
                   value: appointment.cancellationReason,
                 ),
               const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                height: 44,
+                child: TextButton.icon(
+                  onPressed: () {
+                    Clipboard.setData(
+                      ClipboardData(text: appointment.toReceiptText()),
+                    );
+                    Navigator.pop(context);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Appointment receipt copied to clipboard.',
+                        ),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.receipt_long_outlined),
+                  label: const Text('Copy Appointment Receipt'),
+                ),
+              ),
+              const SizedBox(height: 6),
+              if (onMarkCompleted != null) ...[
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: FilledButton.icon(
+                    onPressed: () {
+                      Navigator.pop(context);
+                      onMarkCompleted!();
+                    },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppTheme.completedTeal,
+                    ),
+                    icon: const Icon(Icons.task_alt),
+                    label: const Text('Mark Consultation Completed'),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
               if (onEditPrescription != null) ...[
                 SizedBox(
                   width: double.infinity,
@@ -281,7 +326,8 @@ class AppointmentDetailSheet extends StatelessWidget {
                 ),
                 const SizedBox(height: 10),
               ],
-              if (onViewPrescription != null && appointment.hasPrescription) ...[
+              if (onViewPrescription != null &&
+                  appointment.hasPrescription) ...[
                 SizedBox(
                   width: double.infinity,
                   height: 48,
@@ -305,7 +351,10 @@ class AppointmentDetailSheet extends StatelessWidget {
                       Navigator.pop(context);
                       onWriteReview!();
                     },
-                    icon: const Icon(Icons.star_outline, color: Colors.orange),
+                    icon: const Icon(
+                      Icons.star_outline_rounded,
+                      color: AppTheme.starAmber,
+                    ),
                     label: const Text('Rate & Review Doctor'),
                   ),
                 ),

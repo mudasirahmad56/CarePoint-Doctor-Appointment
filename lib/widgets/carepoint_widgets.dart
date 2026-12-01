@@ -1,9 +1,98 @@
+import 'dart:typed_data';
+
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../auth_screen.dart';
 import '../models/doctor.dart';
+import '../services/profile_image_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../utils/phone_launcher.dart';
+
+/// Marks subtrees hosted inside root [AuthGate] so sign-out resets to root cleanly.
+class AuthGateScope extends InheritedWidget {
+  const AuthGateScope({super.key, required super.child});
+
+  static bool of(BuildContext context) {
+    return context.dependOnInheritedWidgetOfExactType<AuthGateScope>() != null;
+  }
+
+  @override
+  bool updateShouldNotify(covariant AuthGateScope oldWidget) => false;
+}
+
+/// Shared confirmed sign-out helper that clears state and resets navigation.
+class AuthSignOutHelper {
+  AuthSignOutHelper._();
+
+  static Future<void> confirmAndSignOut(
+    BuildContext context, {
+    VoidCallback? onClearState,
+    Future<void> Function()? signOut,
+    WidgetBuilder? fallbackDestinationBuilder,
+  }) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Sign out?'),
+        content: const Text(
+          'Are you sure you want to sign out of your CarePoint account?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.errorRed),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Sign out'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true || !context.mounted) return;
+    await signOutAndReset(
+      context,
+      onClearState: onClearState,
+      signOut: signOut,
+      fallbackDestinationBuilder: fallbackDestinationBuilder,
+    );
+  }
+
+  static Future<void> signOutAndReset(
+    BuildContext context, {
+    VoidCallback? onClearState,
+    Future<void> Function()? signOut,
+    WidgetBuilder? fallbackDestinationBuilder,
+  }) async {
+    try {
+      onClearState?.call();
+      await (signOut ?? () => FirebaseAuth.instance.signOut())();
+      if (!context.mounted) return;
+
+      final navigator = Navigator.of(context, rootNavigator: true);
+      if (AuthGateScope.of(context)) {
+        navigator.popUntil((route) => route.isFirst);
+      } else {
+        await navigator.pushAndRemoveUntil(
+          MaterialPageRoute(
+            builder:
+                fallbackDestinationBuilder ??
+                (_) => const RoleSelectionScreen(),
+          ),
+          (route) => false,
+        );
+      }
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Unable to sign out: $e')));
+    }
+  }
+}
 
 /// Semantic status pill used across Patient, Doctor, and Admin views.
 class StatusBadge extends StatelessWidget {
@@ -117,12 +206,136 @@ class ConsultationFeePill extends StatelessWidget {
   }
 }
 
+/// Reusable avatar widget displaying device-local image bytes, optional
+/// HTTPS photo URL, or initials fallback.
+class UserAvatar extends StatefulWidget {
+  final String initials;
+  final String imageUrl;
+  final Uint8List? localBytes;
+  final String? localUid;
+  final ProfileImageService? imageService;
+  final double radius;
+  final Color backgroundColor;
+  final Color foregroundColor;
+  final double fontSize;
+
+  const UserAvatar({
+    super.key,
+    required this.initials,
+    this.imageUrl = '',
+    this.localBytes,
+    this.localUid,
+    this.imageService,
+    this.radius = 28,
+    this.backgroundColor = AppTheme.softBlueSurface,
+    this.foregroundColor = AppTheme.primaryBlue,
+    this.fontSize = 16,
+  });
+
+  @override
+  State<UserAvatar> createState() => _UserAvatarState();
+}
+
+class _UserAvatarState extends State<UserAvatar> {
+  late final ProfileImageService _imageService =
+      widget.imageService ?? ProfileImageService();
+  Uint8List? _loadedLocalBytes;
+
+  bool get _hasValidUrl {
+    final trimmed = widget.imageUrl.trim();
+    return trimmed.startsWith('https://') || trimmed.startsWith('http://');
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    ProfileImageService.revisionNotifier.addListener(_onRevisionChanged);
+    _refreshLocalImage();
+  }
+
+  @override
+  void didUpdateWidget(covariant UserAvatar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.localUid != oldWidget.localUid ||
+        widget.localBytes != oldWidget.localBytes) {
+      _refreshLocalImage();
+    }
+  }
+
+  @override
+  void dispose() {
+    ProfileImageService.revisionNotifier.removeListener(_onRevisionChanged);
+    super.dispose();
+  }
+
+  void _onRevisionChanged() {
+    _refreshLocalImage();
+  }
+
+  Future<void> _refreshLocalImage() async {
+    if (widget.localBytes != null) {
+      if (mounted && _loadedLocalBytes != widget.localBytes) {
+        setState(() => _loadedLocalBytes = widget.localBytes);
+      }
+      return;
+    }
+
+    final uid = widget.localUid?.trim() ?? '';
+    if (uid.isEmpty) {
+      if (mounted && _loadedLocalBytes != null) {
+        setState(() => _loadedLocalBytes = null);
+      }
+      return;
+    }
+
+    final cached = _imageService.getCachedBytes(uid);
+    if (cached != null && mounted) {
+      setState(() => _loadedLocalBytes = cached);
+    }
+
+    final loaded = await _imageService.loadLocalProfileImage(uid);
+    if (!mounted) return;
+    if (loaded != _loadedLocalBytes) {
+      setState(() => _loadedLocalBytes = loaded);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bytes = widget.localBytes ?? _loadedLocalBytes;
+    final ImageProvider? foreground = (bytes != null && bytes.isNotEmpty)
+        ? MemoryImage(bytes)
+        : (_hasValidUrl ? NetworkImage(widget.imageUrl.trim()) : null);
+
+    return CircleAvatar(
+      radius: widget.radius,
+      backgroundColor: widget.backgroundColor,
+      foregroundImage: foreground,
+      onForegroundImageError: foreground != null
+          ? (_, _) {
+              if (bytes != null && mounted) {
+                setState(() => _loadedLocalBytes = null);
+              }
+            }
+          : null,
+      child: Text(
+        widget.initials,
+        style: TextStyle(
+          color: widget.foregroundColor,
+          fontWeight: FontWeight.bold,
+          fontSize: widget.fontSize,
+        ),
+      ),
+    );
+  }
+}
+
 /// Reusable Doctor Card displaying specialty, hospital/city, rating, fee, and Contact Clinic.
 class DoctorCard extends StatelessWidget {
   final Doctor doctor;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
-  const DoctorCard({super.key, required this.doctor, required this.onTap});
+  const DoctorCard({super.key, required this.doctor, this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -131,125 +344,221 @@ class DoctorCard extends StatelessWidget {
       if (doctor.city.isNotEmpty) doctor.city,
     ].join(', ');
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 13),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Padding(
-          padding: const EdgeInsets.all(15),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              CircleAvatar(
-                radius: 28,
-                backgroundColor: AppTheme.softBlueSurface,
-                child: Text(
-                  doctor.initials,
+    final content = Padding(
+      padding: const EdgeInsets.all(15),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          UserAvatar(
+            initials: doctor.initials,
+            imageUrl: doctor.profileImageUrl,
+            radius: 28,
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        doctor.name,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15.5,
+                          color: AppTheme.darkText,
+                        ),
+                      ),
+                    ),
+                    if (onTap != null)
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: AppTheme.mutedText,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  doctor.specialty,
                   style: const TextStyle(
                     color: AppTheme.primaryBlue,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
+                    fontWeight: FontWeight.w500,
+                    fontSize: 13,
                   ),
                 ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            doctor.name,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 15.5,
-                              color: AppTheme.darkText,
-                            ),
-                          ),
-                        ),
-                        const Icon(
-                          Icons.arrow_forward_ios,
-                          size: 14,
-                          color: Colors.grey,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      doctor.specialty,
-                      style: const TextStyle(
-                        color: AppTheme.primaryBlue,
-                        fontWeight: FontWeight.w500,
-                        fontSize: 13,
+                if (locationParts.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.local_hospital_outlined,
+                        size: 14,
+                        color: AppTheme.mutedText,
                       ),
-                    ),
-                    if (locationParts.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.local_hospital_outlined,
-                            size: 14,
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          locationParts,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
                             color: AppTheme.mutedText,
+                            fontSize: 12,
                           ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: Text(
-                              locationParts,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: AppTheme.mutedText,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ],
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+                  ),
+                ],
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.star_rounded,
-                              color: Colors.orange,
-                              size: 16,
-                            ),
-                            const SizedBox(width: 3),
-                            Text(
-                              '${doctor.rating} • ${doctor.experience}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppTheme.mutedText,
-                              ),
-                            ),
-                          ],
+                        const Icon(
+                          Icons.star_rounded,
+                          color: AppTheme.starAmber,
+                          size: 16,
                         ),
-                        ConsultationFeePill(
-                          rawFee: doctor.rawFee,
-                          clinicPhone: doctor.clinicPhone,
-                          clinicName: doctor.hospital.isNotEmpty
-                              ? doctor.hospital
-                              : doctor.name,
-                          compact: true,
+                        const SizedBox(width: 3),
+                        Text(
+                          '${doctor.rating} • ${doctor.experience}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.mutedText,
+                          ),
                         ),
                       ],
+                    ),
+                    ConsultationFeePill(
+                      rawFee: doctor.rawFee,
+                      clinicPhone: doctor.clinicPhone,
+                      clinicName: doctor.hospital.isNotEmpty
+                          ? doctor.hospital
+                          : doctor.name,
+                      compact: true,
                     ),
                   ],
                 ),
-              ),
-            ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 13),
+      child: onTap != null
+          ? InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(18),
+              child: content,
+            )
+          : content,
+    );
+  }
+}
+
+/// Shared profile menu option tile used across Patient, Doctor, and Admin profiles.
+class ProfileOptionCard extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const ProfileOptionCard({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        leading: Container(
+          padding: const EdgeInsets.all(9),
+          decoration: BoxDecoration(
+            color: AppTheme.softBlueSurface,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(icon, color: AppTheme.primaryBlue, size: 21),
+        ),
+        title: Text(
+          title,
+          style: const TextStyle(
+            fontWeight: FontWeight.w600,
+            color: AppTheme.darkText,
           ),
         ),
+        subtitle: Text(
+          subtitle,
+          style: const TextStyle(fontSize: 12, color: AppTheme.mutedText),
+        ),
+        trailing: const Icon(
+          Icons.chevron_right_rounded,
+          size: 20,
+          color: AppTheme.mutedText,
+        ),
+        onTap: onTap,
+      ),
+    );
+  }
+}
+
+/// Shared confirmed logout card used in Patient, Doctor, and Admin profile views.
+class LogoutCard extends StatelessWidget {
+  final VoidCallback onTap;
+
+  const LogoutCard({super.key, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: AppTheme.errorRed.withValues(alpha: 0.25)),
+      ),
+      child: ListTile(
+        leading: Container(
+          padding: const EdgeInsets.all(9),
+          decoration: BoxDecoration(
+            color: AppTheme.errorRed.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: const Icon(
+            Icons.logout_rounded,
+            color: AppTheme.errorRed,
+            size: 21,
+          ),
+        ),
+        title: const Text(
+          'Logout',
+          style: TextStyle(
+            color: AppTheme.errorRed,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        subtitle: const Text(
+          'Sign out of your CarePoint account',
+          style: TextStyle(fontSize: 12, color: AppTheme.mutedText),
+        ),
+        trailing: const Icon(
+          Icons.chevron_right_rounded,
+          size: 20,
+          color: AppTheme.errorRed,
+        ),
+        onTap: onTap,
       ),
     );
   }

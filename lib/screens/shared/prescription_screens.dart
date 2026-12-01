@@ -122,7 +122,9 @@ class _PrescriptionEditorScreenState extends State<PrescriptionEditorScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Digital Prescription')),
       body: StreamBuilder<Prescription?>(
-        stream: widget.firestoreService.streamPrescription(widget.appointment.id),
+        stream: widget.firestoreService.streamPrescription(
+          widget.appointment.id,
+        ),
         builder: (context, snapshot) {
           _populateIfAvailable(snapshot.data);
 
@@ -181,7 +183,9 @@ class _PrescriptionEditorScreenState extends State<PrescriptionEditorScreen> {
                         ),
                         TextButton.icon(
                           onPressed: () {
-                            setState(() => _medRows.add(_MedicationControllers()));
+                            setState(
+                              () => _medRows.add(_MedicationControllers()),
+                            );
                           },
                           icon: const Icon(Icons.add),
                           label: const Text('Add Medicine'),
@@ -326,10 +330,10 @@ class _MedicationControllers {
     String dosage = '',
     String frequency = '',
     String duration = '',
-  })  : name = TextEditingController(text: name),
-        dosage = TextEditingController(text: dosage),
-        frequency = TextEditingController(text: frequency),
-        duration = TextEditingController(text: duration);
+  }) : name = TextEditingController(text: name),
+       dosage = TextEditingController(text: dosage),
+       frequency = TextEditingController(text: frequency),
+       duration = TextEditingController(text: duration);
 
   void dispose() {
     name.dispose();
@@ -367,8 +371,7 @@ class PrescriptionViewScreen extends StatelessWidget {
                 child: EmptyStateCard(
                   icon: Icons.description_outlined,
                   title: 'No prescription yet',
-                  message:
-                      'Your doctor has not added a digital prescription for this appointment yet.',
+                  message: 'Your doctor has not added a digital prescription for this appointment yet.',
                 ),
               ),
             );
@@ -379,9 +382,7 @@ class PrescriptionViewScreen extends StatelessWidget {
               constraints: const BoxConstraints(maxWidth: 720),
               child: ListView(
                 padding: const EdgeInsets.all(20),
-                children: [
-                  _PrescriptionDetailCard(prescription: pres),
-                ],
+                children: [_PrescriptionDetailCard(prescription: pres)],
               ),
             ),
           );
@@ -423,8 +424,7 @@ class PatientPrescriptionsScreen extends StatelessWidget {
                 child: EmptyStateCard(
                   icon: Icons.medication_outlined,
                   title: 'No prescriptions yet',
-                  message:
-                      'Digital prescriptions issued after accepted doctor visits will appear here.',
+                  message: 'Digital prescriptions issued after accepted doctor visits will appear here.',
                 ),
               ),
             );

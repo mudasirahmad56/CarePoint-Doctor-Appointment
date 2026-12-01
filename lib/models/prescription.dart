@@ -14,11 +14,11 @@ class PrescriptionMedication {
   });
 
   Map<String, dynamic> toMap() => {
-        'name': name.trim(),
-        'dosage': dosage.trim(),
-        'frequency': frequency.trim(),
-        'duration': duration.trim(),
-      };
+    'name': name.trim(),
+    'dosage': dosage.trim(),
+    'frequency': frequency.trim(),
+    'duration': duration.trim(),
+  };
 
   factory PrescriptionMedication.fromMap(Map<String, dynamic> data) {
     return PrescriptionMedication(
@@ -66,14 +66,14 @@ class Prescription {
     final medsRaw = data['medications'];
     final meds = medsRaw is List
         ? medsRaw
-            .whereType<Map>()
-            .map(
-              (m) => PrescriptionMedication.fromMap(
-                Map<String, dynamic>.from(m),
-              ),
-            )
-            .where((m) => m.name.isNotEmpty)
-            .toList()
+              .whereType<Map>()
+              .map(
+                (m) => PrescriptionMedication.fromMap(
+                  Map<String, dynamic>.from(m),
+                ),
+              )
+              .where((m) => m.name.isNotEmpty)
+              .toList()
         : <PrescriptionMedication>[];
 
     final createdRaw = data['createdAt'];

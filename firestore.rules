@@ -1,5 +1,48 @@
 rules_version = '2';
 
+// ===============================================================
+// Assumed Data Model (CarePoint)
+// ===============================================================
+//
+// Collection: users/{uid}
+//   - name: string (required, 1..120 chars)
+//   - email: string (required on create, <= 254 chars, immutable for owner)
+//   - role: string (required, 'patient' | 'doctor' on create, immutable for owner)
+//   - isActive: bool (optional, true on create, immutable for owner)
+//   - phone, emergencyContact: string (optional, <= 40 chars)
+//   - gender: string (optional, <= 40 chars)
+//   - age, bloodGroup: string (optional, <= 20 chars)
+//   - address: string (optional, <= 300 chars)
+//   - profileImageUrl: string (optional, <= 2048 chars, must not start with data:)
+//   - notificationsEnabled: bool (optional)
+//   - createdAt, updatedAt: timestamp (optional; createdAt immutable for owner)
+//
+// Collection: doctors/{doctorId} (doc ID == Firebase Auth UID)
+//   - name: string (required, 1..120 chars)
+//   - email: string (required on create, <= 254 chars, immutable for owner)
+//   - specialty: string (required on create, <= 120 chars)
+//   - qualification, hospital: string (required on create, <= 200 chars)
+//   - pmdcNumber: string (required on create, <= 60 chars, immutable once non-empty)
+//   - city: string (required on create, <= 100 chars)
+//   - verificationStatus: string (required, 'pending' on create, immutable for owner)
+//   - mobilePhone, clinicPhone, emergencyContact, fee: string (optional, <= 40 chars)
+//   - clinicAddress: string (optional, <= 300 chars)
+//   - experience: string (optional, <= 100 chars)
+//   - bio: string (optional, <= 2000 chars)
+//   - profileImageUrl: string (optional, <= 2048 chars, must not start with data:)
+//   - availableDays: list (optional, <= 7 weekday strings)
+//   - availableTimeSlots: list (optional, <= 96 items)
+//   - blockedDates: list (optional, <= 500 items)
+//   - startTime, endTime, breakStart, breakEnd: string (optional, <= 20 chars)
+//   - slotDurationMinutes: int (optional, 1..480)
+//   - rating, ratingCount, averageRating, lastReviewId, reviewedAt, reviewNote:
+//       server/transaction/admin-managed fields, immutable for owner
+//   - createdAt, updatedAt: timestamp (optional; createdAt immutable for owner)
+//
+// Other Collections: admins, appointments, appointment_slots, prescriptions,
+//                    reviews, notifications.
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -20,6 +63,164 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalList(data, field, maxLen) {
+      return !(field in data) || (data[field] is list && data[field].size() <= maxLen);
+    }
+
+    function isOptionalTimestamp(data, field) {
+      return !(field in data) || data[field] is timestamp;
+    }
+
+    // Never allow raw data: URI image payloads in Firestore.
+    function isValidProfileImageUrl(url) {
+      return url is string
+        && url.size() <= 2048
+        && !url.matches("(?is)^\\s*data:.*");
+    }
+
+    function isValidUserCreate(data) {
+      return data.keys().hasAll(['name', 'email', 'role'])
+        && data.keys().hasOnly([
+          'name', 'email', 'role', 'phone', 'gender', 'age', 'bloodGroup',
+          'address', 'emergencyContact', 'profileImageUrl', 'isActive',
+          'notificationsEnabled', 'createdAt', 'updatedAt'
+        ])
+        && data.role in ['patient', 'doctor']
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && data.email is string && data.email.size() <= 254
+        && (!('isActive' in data) || data.isActive == true)
+        && (!('notificationsEnabled' in data) || data.notificationsEnabled is bool)
+        && isOptionalString(data, 'phone', 40)
+        && isOptionalString(data, 'gender', 40)
+        && isOptionalString(data, 'age', 20)
+        && isOptionalString(data, 'bloodGroup', 20)
+        && isOptionalString(data, 'address', 300)
+        && isOptionalString(data, 'emergencyContact', 40)
+        && (!('profileImageUrl' in data) || isValidProfileImageUrl(data.profileImageUrl))
+        && isOptionalTimestamp(data, 'createdAt')
+        && isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidUserOwnerUpdate() {
+      let data = request.resource.data;
+      let prev = resource.data;
+      let changed = data.diff(prev).affectedKeys();
+      return changed.hasOnly([
+          'name', 'phone', 'gender', 'age', 'bloodGroup', 'address',
+          'emergencyContact', 'profileImageUrl', 'notificationsEnabled', 'updatedAt'
+        ])
+        && !('role' in changed) && (!('role' in prev) || data.role == prev.role)
+        && (!('isActive' in prev) || data.isActive == prev.isActive)
+        && (!('email' in prev) || data.email == prev.email)
+        && (!('createdAt' in prev) || data.createdAt == prev.createdAt)
+        && (!('name' in changed) || (data.name is string && data.name.size() > 0 && data.name.size() <= 120))
+        && (!('phone' in changed) || (data.phone is string && data.phone.size() <= 40))
+        && (!('gender' in changed) || (data.gender is string && data.gender.size() <= 40))
+        && (!('age' in changed) || (data.age is string && data.age.size() <= 20))
+        && (!('bloodGroup' in changed) || (data.bloodGroup is string && data.bloodGroup.size() <= 20))
+        && (!('address' in changed) || (data.address is string && data.address.size() <= 300))
+        && (!('emergencyContact' in changed) || (data.emergencyContact is string && data.emergencyContact.size() <= 40))
+        && (!('profileImageUrl' in changed) || isValidProfileImageUrl(data.profileImageUrl))
+        && (!('notificationsEnabled' in changed) || data.notificationsEnabled is bool)
+        && (!('updatedAt' in changed) || data.updatedAt is timestamp);
+    }
+
+    function isValidDoctorCreate(data) {
+      return data.keys().hasAll([
+          'name', 'email', 'specialty', 'qualification', 'pmdcNumber',
+          'hospital', 'city', 'verificationStatus'
+        ])
+        && data.keys().hasOnly([
+          'name', 'email', 'specialty', 'qualification', 'pmdcNumber',
+          'hospital', 'city', 'mobilePhone', 'clinicPhone', 'clinicAddress',
+          'emergencyContact', 'experience', 'fee', 'bio', 'profileImageUrl',
+          'availableDays', 'availableTimeSlots', 'blockedDates',
+          'startTime', 'endTime', 'breakStart', 'breakEnd',
+          'slotDurationMinutes', 'verificationStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.verificationStatus == 'pending'
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && data.email is string && data.email.size() <= 254
+        && data.specialty is string && data.specialty.size() <= 120
+        && data.qualification is string && data.qualification.size() <= 200
+        && data.pmdcNumber is string && data.pmdcNumber.size() <= 60
+        && data.hospital is string && data.hospital.size() <= 200
+        && data.city is string && data.city.size() <= 100
+        && isOptionalString(data, 'mobilePhone', 40)
+        && isOptionalString(data, 'clinicPhone', 40)
+        && isOptionalString(data, 'clinicAddress', 300)
+        && isOptionalString(data, 'emergencyContact', 40)
+        && isOptionalString(data, 'experience', 100)
+        && isOptionalString(data, 'fee', 40)
+        && isOptionalString(data, 'bio', 2000)
+        && (!('profileImageUrl' in data) || isValidProfileImageUrl(data.profileImageUrl))
+        && isOptionalList(data, 'availableDays', 7)
+        && (!('availableDays' in data) || data.availableDays.hasOnly(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']))
+        && isOptionalList(data, 'availableTimeSlots', 96)
+        && isOptionalList(data, 'blockedDates', 500)
+        && isOptionalString(data, 'startTime', 20)
+        && isOptionalString(data, 'endTime', 20)
+        && isOptionalString(data, 'breakStart', 20)
+        && isOptionalString(data, 'breakEnd', 20)
+        && (!('slotDurationMinutes' in data) || (data.slotDurationMinutes is int && data.slotDurationMinutes > 0 && data.slotDurationMinutes <= 480))
+        && isOptionalTimestamp(data, 'createdAt')
+        && isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidDoctorOwnerUpdate() {
+      let data = request.resource.data;
+      let prev = resource.data;
+      let changed = data.diff(prev).affectedKeys();
+      return changed.hasOnly([
+          'name', 'specialty', 'qualification', 'pmdcNumber', 'hospital',
+          'city', 'mobilePhone', 'clinicPhone', 'clinicAddress',
+          'emergencyContact', 'experience', 'fee', 'bio', 'profileImageUrl',
+          'availableDays', 'availableTimeSlots', 'blockedDates',
+          'startTime', 'endTime', 'breakStart', 'breakEnd',
+          'slotDurationMinutes', 'updatedAt'
+        ])
+        && !('verificationStatus' in changed) && (!('verificationStatus' in prev) || data.verificationStatus == prev.verificationStatus)
+        && (!('reviewedAt' in prev) || data.reviewedAt == prev.reviewedAt)
+        && (!('pmdcNumber' in prev) || prev.pmdcNumber == null || prev.pmdcNumber == '' || data.pmdcNumber == prev.pmdcNumber)
+        && (!('rating' in prev) || data.rating == prev.rating)
+        && (!('ratingCount' in prev) || data.ratingCount == prev.ratingCount)
+        && (!('averageRating' in prev) || data.averageRating == prev.averageRating)
+        && (!('lastReviewId' in prev) || data.lastReviewId == prev.lastReviewId)
+        && (!('email' in prev) || data.email == prev.email)
+        && (!('createdAt' in prev) || data.createdAt == prev.createdAt)
+        && (!('name' in changed) || (data.name is string && data.name.size() > 0 && data.name.size() <= 120))
+        && (!('specialty' in changed) || (data.specialty is string && data.specialty.size() <= 120))
+        && (!('qualification' in changed) || (data.qualification is string && data.qualification.size() <= 200))
+        && (!('pmdcNumber' in changed) || (data.pmdcNumber is string && data.pmdcNumber.size() <= 60))
+        && (!('hospital' in changed) || (data.hospital is string && data.hospital.size() <= 200))
+        && (!('city' in changed) || (data.city is string && data.city.size() <= 100))
+        && (!('mobilePhone' in changed) || (data.mobilePhone is string && data.mobilePhone.size() <= 40))
+        && (!('clinicPhone' in changed) || (data.clinicPhone is string && data.clinicPhone.size() <= 40))
+        && (!('clinicAddress' in changed) || (data.clinicAddress is string && data.clinicAddress.size() <= 300))
+        && (!('emergencyContact' in changed) || (data.emergencyContact is string && data.emergencyContact.size() <= 40))
+        && (!('experience' in changed) || (data.experience is string && data.experience.size() <= 100))
+        && (!('fee' in changed) || (data.fee is string && data.fee.size() <= 40))
+        && (!('bio' in changed) || (data.bio is string && data.bio.size() <= 2000))
+        && (!('profileImageUrl' in changed) || isValidProfileImageUrl(data.profileImageUrl))
+        && (!('availableDays' in changed) || (
+          data.availableDays is list
+          && data.availableDays.size() <= 7
+          && data.availableDays.hasOnly(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])
+        ))
+        && (!('availableTimeSlots' in changed) || (data.availableTimeSlots is list && data.availableTimeSlots.size() <= 96))
+        && (!('blockedDates' in changed) || (data.blockedDates is list && data.blockedDates.size() <= 500))
+        && (!('startTime' in changed) || (data.startTime is string && data.startTime.size() <= 20))
+        && (!('endTime' in changed) || (data.endTime is string && data.endTime.size() <= 20))
+        && (!('breakStart' in changed) || (data.breakStart is string && data.breakStart.size() <= 20))
+        && (!('breakEnd' in changed) || (data.breakEnd is string && data.breakEnd.size() <= 20))
+        && (!('slotDurationMinutes' in changed) || (data.slotDurationMinutes is int && data.slotDurationMinutes > 0 && data.slotDurationMinutes <= 480))
+        && (!('updatedAt' in changed) || data.updatedAt is timestamp);
+    }
+
     // Trusted admin registry: managed exclusively via Firebase Console / Admin SDK.
     match /admins/{adminId} {
       allow get: if isOwner(adminId);
@@ -32,17 +233,16 @@ service cloud.firestore {
       allow list: if isAdmin();
 
       allow create: if isOwner(uid)
-        && request.resource.data.keys().hasAll(['name', 'email', 'role'])
-        && request.resource.data.role in ['patient', 'doctor']
-        && request.resource.data.name is string
-        && request.resource.data.name.size() > 0
-        && request.resource.data.email is string
-        && (!('isActive' in request.resource.data) || request.resource.data.isActive == true);
+        && isValidUserCreate(request.resource.data);
 
-      allow update: if isAdmin() || (
-        isOwner(uid)
-        && request.resource.data.role == resource.data.role
-        && (!('isActive' in resource.data) || request.resource.data.isActive == resource.data.isActive)
+      allow update: if (
+        isAdmin()
+        && (!('isActive' in request.resource.data.diff(resource.data).affectedKeys())
+            || request.resource.data.isActive is bool)
+        && (!('role' in request.resource.data.diff(resource.data).affectedKeys())
+            || request.resource.data.role in ['patient', 'doctor', 'admin'])
+      ) || (
+        isOwner(uid) && isValidUserOwnerUpdate()
       );
 
       allow delete: if false;
@@ -56,22 +256,27 @@ service cloud.firestore {
         || isAdmin();
 
       allow create: if isOwner(doctorId)
-        && request.resource.data.keys().hasAll([
-          'name', 'email', 'specialty', 'qualification', 'pmdcNumber', 'hospital', 'city', 'verificationStatus'
-        ])
-        && request.resource.data.verificationStatus == 'pending';
+        && isValidDoctorCreate(request.resource.data);
 
-      allow update: if isAdmin() || (
-        isOwner(doctorId)
-        && request.resource.data.verificationStatus == resource.data.verificationStatus
-        && request.resource.data.pmdcNumber == resource.data.pmdcNumber
-        && (!('reviewedAt' in resource.data) || request.resource.data.reviewedAt == resource.data.reviewedAt)
+      allow update: if (
+        isAdmin()
+        && (!('verificationStatus' in request.resource.data.diff(resource.data).affectedKeys())
+            || request.resource.data.verificationStatus in ['pending', 'approved', 'rejected'])
+        && (!('reviewNote' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.reviewNote is string && request.resource.data.reviewNote.size() <= 1000))
       ) || (
-        // Allow rating summary update solely as part of an authenticated review submission.
+        isOwner(doctorId) && isValidDoctorOwnerUpdate()
+      ) || (
+        // Allow rating summary update solely in the same transaction as a verified review creation.
         isSignedIn()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'ratingCount', 'averageRating', 'rating', 'updatedAt'
+          'ratingCount', 'averageRating', 'rating', 'lastReviewId', 'updatedAt'
         ])
+        && request.resource.data.lastReviewId is string
+        && !exists(/databases/$(database)/documents/reviews/$(request.resource.data.lastReviewId))
+        && existsAfter(/databases/$(database)/documents/reviews/$(request.resource.data.lastReviewId))
+        && getAfter(/databases/$(database)/documents/reviews/$(request.resource.data.lastReviewId)).data.patientId == request.auth.uid
+        && getAfter(/databases/$(database)/documents/reviews/$(request.resource.data.lastReviewId)).data.doctorId == doctorId
         && request.resource.data.ratingCount is int
         && request.resource.data.ratingCount == resource.data.get('ratingCount', 0) + 1
         && request.resource.data.averageRating is number
@@ -107,18 +312,21 @@ service cloud.firestore {
         && resource.data.doctorId == request.auth.uid
         && resource.data.status == 'pending'
         && request.resource.data.status in ['accepted', 'rejected']
-        && request.resource.data.patientId == resource.data.patientId
-        && request.resource.data.doctorId == resource.data.doctorId
-        && request.resource.data.fee == resource.data.fee
-        && request.resource.data.paymentStatus == resource.data.paymentStatus
-        && request.resource.data.appointmentDate == resource.data.appointmentDate
-        && request.resource.data.appointmentTime == resource.data.appointmentTime
-        && request.resource.data.slotId == resource.data.slotId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'rejectionReason', 'updatedAt'
+        ])
       ) || (
-        // Assigned doctor marks prescription issued on an accepted appointment.
+        // Assigned doctor marks an accepted appointment completed.
         isSignedIn()
         && resource.data.doctorId == request.auth.uid
         && resource.data.status == 'accepted'
+        && request.resource.data.status == 'completed'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+      ) || (
+        // Assigned doctor marks prescription issued on an accepted or completed appointment.
+        isSignedIn()
+        && resource.data.doctorId == request.auth.uid
+        && resource.data.status in ['accepted', 'completed']
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hasPrescription', 'updatedAt'])
         && request.resource.data.hasPrescription == true
       ) || (
@@ -127,13 +335,9 @@ service cloud.firestore {
         && resource.data.patientId == request.auth.uid
         && resource.data.status in ['pending', 'accepted']
         && request.resource.data.status == 'cancelled'
-        && request.resource.data.patientId == resource.data.patientId
-        && request.resource.data.doctorId == resource.data.doctorId
-        && request.resource.data.fee == resource.data.fee
-        && request.resource.data.paymentStatus == resource.data.paymentStatus
-        && request.resource.data.appointmentDate == resource.data.appointmentDate
-        && request.resource.data.appointmentTime == resource.data.appointmentTime
-        && request.resource.data.slotId == resource.data.slotId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'cancelledBy', 'cancellationReason', 'updatedAt'
+        ])
       ) || (
         // Patient reschedules their own pending or accepted appointment (returns to pending).
         isSignedIn()
@@ -143,22 +347,20 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'appointmentDate', 'dateKey', 'appointmentTime', 'slotId', 'status', 'rescheduledFrom', 'updatedAt'
         ])
-        && request.resource.data.patientId == resource.data.patientId
-        && request.resource.data.doctorId == resource.data.doctorId
-        && request.resource.data.fee == resource.data.fee
-        && request.resource.data.paymentStatus == resource.data.paymentStatus
       ) || (
         // Patient marks appointment reviewed after creating reviews/{appointmentId}.
         isSignedIn()
         && resource.data.patientId == request.auth.uid
-        && resource.data.status == 'accepted'
+        && resource.data.status in ['accepted', 'completed']
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hasReview', 'updatedAt'])
         && request.resource.data.hasReview == true
       ) || (
         // Admin can cancel appointments without forging payment completion.
         isAdmin()
         && request.resource.data.status == 'cancelled'
-        && request.resource.data.paymentStatus == resource.data.paymentStatus
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'cancelledBy', 'cancellationReason', 'updatedAt'
+        ])
       );
 
       allow delete: if false;
@@ -198,7 +400,8 @@ service cloud.firestore {
         && request.resource.data.appointmentId == appointmentId
         && exists(/databases/$(database)/documents/appointments/$(appointmentId))
         && get(/databases/$(database)/documents/appointments/$(appointmentId)).data.doctorId == request.auth.uid
-        && get(/databases/$(database)/documents/appointments/$(appointmentId)).data.status == 'accepted';
+        && request.resource.data.patientId == get(/databases/$(database)/documents/appointments/$(appointmentId)).data.patientId
+        && get(/databases/$(database)/documents/appointments/$(appointmentId)).data.status in ['accepted', 'completed'];
 
       allow delete: if false;
     }
@@ -216,7 +419,7 @@ service cloud.firestore {
         && !exists(/databases/$(database)/documents/reviews/$(appointmentId))
         && exists(/databases/$(database)/documents/appointments/$(appointmentId))
         && get(/databases/$(database)/documents/appointments/$(appointmentId)).data.patientId == request.auth.uid
-        && get(/databases/$(database)/documents/appointments/$(appointmentId)).data.status == 'accepted';
+        && get(/databases/$(database)/documents/appointments/$(appointmentId)).data.status in ['accepted', 'completed'];
 
       allow update, delete: if false;
     }

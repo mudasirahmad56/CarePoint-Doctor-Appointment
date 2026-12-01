@@ -66,7 +66,8 @@ class AppointmentRecord {
   bool get isAccepted => status == 'accepted';
   bool get isRejected => status == 'rejected';
   bool get isCancelled => status == 'cancelled';
-  bool get isHistory => isRejected || isCancelled || isPastDate;
+  bool get isCompleted => status == 'completed';
+  bool get isHistory => isRejected || isCancelled || isCompleted || isPastDate;
 
   bool get isPastDate {
     final now = DateTime.now();
@@ -84,8 +85,30 @@ class AppointmentRecord {
 
   bool get canPatientReschedule => isPending || (isAccepted && !isPastDate);
 
-  /// Patients can leave a review on accepted appointments (1 per appointment).
-  bool get canPatientReview => isAccepted && !hasReview;
+  /// Patients can leave a review on accepted or completed appointments (1 per appointment).
+  bool get canPatientReview => (isAccepted || isCompleted) && !hasReview;
+
+  String toReceiptText() {
+    final clinic = doctorHospital.isNotEmpty
+        ? (doctorCity.isNotEmpty
+              ? '$doctorHospital, $doctorCity'
+              : doctorHospital)
+        : 'Clinic';
+    final paymentLabel = paymentStatus == 'paid'
+        ? 'Paid Online'
+        : 'Pay at Clinic (Online payment not configured)';
+    return 'CarePoint Appointment Receipt\n'
+        '--------------------------------\n'
+        'Appointment ID: $id\n'
+        'Status: ${status.toUpperCase()}\n'
+        'Patient: $patientName ($patientEmail)\n'
+        'Doctor: $doctorName ($doctorSpecialty)\n'
+        'Clinic: $clinic\n'
+        'Date: ${ScheduleHelper.formatReadableDate(appointmentDate)}\n'
+        'Time: $appointmentTime\n'
+        'Consultation Fee: $formattedFee\n'
+        'Payment Status: $paymentLabel\n';
+  }
 
   /// True if the appointment is today or within the next 48 hours and active.
   bool get isUpcomingSoon {

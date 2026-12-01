@@ -9,10 +9,14 @@ import 'screens/admin/admin_dashboard.dart';
 import 'screens/doctor/doctor_dashboard.dart';
 import 'screens/patient/patient_main_screen.dart';
 import 'theme/app_theme.dart';
+import 'widgets/carepoint_widgets.dart';
 
+export 'models/app_notification.dart';
 export 'models/appointment.dart';
 export 'models/doctor.dart';
 export 'models/patient_profile.dart';
+export 'models/prescription.dart';
+export 'models/review.dart';
 export 'screens/admin/admin_dashboard.dart';
 export 'screens/doctor/doctor_dashboard.dart';
 export 'screens/patient/patient_main_screen.dart';
@@ -34,6 +38,7 @@ class DoctorAppointmentApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       title: 'CarePoint',
       theme: AppTheme.lightTheme(),
+      themeMode: ThemeMode.light,
       home: const AuthGate(),
     );
   }
@@ -45,106 +50,112 @@ class AuthGate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<User?>(
-      stream: FirebaseAuth.instance.authStateChanges(),
-      builder: (context, authSnapshot) {
-        if (authSnapshot.connectionState == ConnectionState.waiting) {
-          return const LoadingScreen();
-        }
+    return AuthGateScope(
+      child: StreamBuilder<User?>(
+        stream: FirebaseAuth.instance.authStateChanges(),
+        builder: (context, authSnapshot) {
+          if (authSnapshot.connectionState == ConnectionState.waiting) {
+            return const LoadingScreen();
+          }
 
-        final user = authSnapshot.data;
-        if (user == null) {
-          return const RoleSelectionScreen();
-        }
+          final user = authSnapshot.data;
+          if (user == null) {
+            return const RoleSelectionScreen();
+          }
 
-        return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-          stream: FirebaseFirestore.instance
-              .collection('users')
-              .doc(user.uid)
-              .snapshots(),
-          builder: (context, userSnapshot) {
-            if (userSnapshot.connectionState == ConnectionState.waiting) {
-              return const LoadingScreen();
-            }
+          return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+            stream: FirebaseFirestore.instance
+                .collection('users')
+                .doc(user.uid)
+                .snapshots(),
+            builder: (context, userSnapshot) {
+              if (userSnapshot.connectionState == ConnectionState.waiting) {
+                return const LoadingScreen();
+              }
 
-            if (userSnapshot.hasError) {
+              if (userSnapshot.hasError) {
+                return const AccountMessageScreen(
+                  title: 'Unable to load account',
+                  message:
+                      'Please check your internet connection and try again.',
+                );
+              }
+
+              if (!userSnapshot.hasData || !userSnapshot.data!.exists) {
+                return const AccountMessageScreen(
+                  title: 'Account information missing',
+                  message: 'Your account profile could not be found. Please contact support.',
+                );
+              }
+
+              final userData = userSnapshot.data!.data() ?? {};
+              final isActive = userData['isActive'] is bool
+                  ? userData['isActive'] as bool
+                  : true;
+
+              if (!isActive) {
+                return const AccountMessageScreen(
+                  title: 'Account suspended',
+                  message: 'Your account has been suspended by an administrator. Please contact support.',
+                );
+              }
+
+              final role = userData['role'];
+
+              if (role == 'admin') {
+                return AdminDashboard(key: ValueKey('admin_${user.uid}'));
+              }
+
+              if (role == 'patient') {
+                return MainScreen(key: ValueKey('patient_${user.uid}'));
+              }
+
+              if (role == 'doctor') {
+                return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                  stream: FirebaseFirestore.instance
+                      .collection('doctors')
+                      .doc(user.uid)
+                      .snapshots(),
+                  builder: (context, doctorSnapshot) {
+                    if (doctorSnapshot.connectionState ==
+                        ConnectionState.waiting) {
+                      return const LoadingScreen();
+                    }
+
+                    if (doctorSnapshot.hasError) {
+                      return const AccountMessageScreen(
+                        title: 'Unable to check verification',
+                        message: 'Please try again later or contact support.',
+                      );
+                    }
+
+                    final doctorData = doctorSnapshot.data?.data();
+                    final status =
+                        doctorData?['verificationStatus'] ?? 'pending';
+
+                    if (status == 'approved') {
+                      return DoctorDashboard(
+                        key: ValueKey('doctor_${user.uid}'),
+                      );
+                    }
+
+                    if (status == 'rejected') {
+                      return const DoctorApprovalScreen(rejected: true);
+                    }
+
+                    return const DoctorApprovalScreen();
+                  },
+                );
+              }
+
               return const AccountMessageScreen(
-                title: 'Unable to load account',
-                message: 'Please check your internet connection and try again.',
+                title: 'Invalid account role',
+                message: 'Your account role is missing or not recognised. Please contact support.',
               );
-            }
-
-            if (!userSnapshot.hasData || !userSnapshot.data!.exists) {
-              return const AccountMessageScreen(
-                title: 'Account information missing',
-                message: 'Your account profile could not be found. Please contact support.',
-              );
-            }
-
-            final userData = userSnapshot.data!.data() ?? {};
-            final isActive = userData['isActive'] is bool
-                ? userData['isActive'] as bool
-                : true;
-
-            if (!isActive) {
-              return const AccountMessageScreen(
-                title: 'Account suspended',
-                message: 'Your account has been suspended by an administrator. Please contact support.',
-              );
-            }
-
-            final role = userData['role'];
-
-            if (role == 'admin') {
-              return const AdminDashboard();
-            }
-
-            if (role == 'patient') {
-              return const MainScreen();
-            }
-
-            if (role == 'doctor') {
-              return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                stream: FirebaseFirestore.instance
-                    .collection('doctors')
-                    .doc(user.uid)
-                    .snapshots(),
-                builder: (context, doctorSnapshot) {
-                  if (doctorSnapshot.connectionState ==
-                      ConnectionState.waiting) {
-                    return const LoadingScreen();
-                  }
-
-                  if (doctorSnapshot.hasError) {
-                    return const AccountMessageScreen(
-                      title: 'Unable to check verification',
-                      message: 'Please try again later or contact support.',
-                    );
-                  }
-
-                  final doctorData = doctorSnapshot.data?.data();
-                  final status = doctorData?['verificationStatus'] ?? 'pending';
-
-                  if (status == 'approved') {
-                    return const DoctorDashboard();
-                  }
-
-                  if (status == 'rejected') {
-                    return const DoctorApprovalScreen(rejected: true);
-                  }
-
-                  return const DoctorApprovalScreen();
-                },
-              );
-            }
-
-            return const AccountMessageScreen(
-              title: 'Invalid account role',
-              message: 'Your account role is missing or not recognised. Please contact support.',
-            );
-          },
-        );
-      },
+            },
+          );
+        },
+      ),
     );
   }
 }
@@ -205,9 +216,10 @@ class AccountMessageScreen extends StatelessWidget {
                   style: const TextStyle(color: AppTheme.mutedText),
                 ),
                 const SizedBox(height: 22),
-                FilledButton(
-                  onPressed: () => FirebaseAuth.instance.signOut(),
-                  child: const Text('Sign out'),
+                FilledButton.icon(
+                  onPressed: () => AuthSignOutHelper.signOutAndReset(context),
+                  icon: const Icon(Icons.logout_rounded),
+                  label: const Text('Logout'),
                 ),
               ],
             ),
@@ -248,7 +260,9 @@ class DoctorApprovalScreen extends StatelessWidget {
                         ? Icons.cancel_outlined
                         : Icons.hourglass_top_rounded,
                     size: 85,
-                    color: rejected ? Colors.red : Colors.orange,
+                    color: rejected
+                        ? AppTheme.errorRed
+                        : AppTheme.warningOrange,
                   ),
                   const SizedBox(height: 25),
                   Text(
@@ -275,9 +289,10 @@ class DoctorApprovalScreen extends StatelessWidget {
                     width: double.infinity,
                     height: 50,
                     child: OutlinedButton.icon(
-                      onPressed: () => FirebaseAuth.instance.signOut(),
-                      icon: const Icon(Icons.logout),
-                      label: const Text('Sign out'),
+                      onPressed: () =>
+                          AuthSignOutHelper.confirmAndSignOut(context),
+                      icon: const Icon(Icons.logout_rounded),
+                      label: const Text('Logout'),
                     ),
                   ),
                 ],

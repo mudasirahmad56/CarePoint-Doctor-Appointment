@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
@@ -11,6 +13,7 @@ import '../../utils/formatters.dart';
 import '../../utils/phone_launcher.dart';
 import '../../widgets/appointment_detail_sheet.dart';
 import '../../widgets/carepoint_widgets.dart';
+import '../../widgets/profile_photo_picker.dart';
 import '../shared/notifications_screen.dart';
 import '../shared/prescription_screens.dart';
 import 'doctor_details_screen.dart';
@@ -36,25 +39,65 @@ class _MainScreenState extends State<MainScreen> {
   late final FirestoreService _service =
       widget.firestoreService ?? FirestoreService();
 
-  String? get _uid =>
-      widget.patientId ?? FirebaseAuth.instance.currentUser?.uid;
+  String? get _uid {
+    if (widget.patientId != null) return widget.patientId;
+    try {
+      return FirebaseAuth.instance.currentUser?.uid;
+    } catch (_) {
+      return null;
+    }
+  }
 
-  late final Stream<List<Doctor>> _approvedDoctorsStream =
-      _service.streamApprovedDoctors();
+  late Stream<List<Doctor>> _approvedDoctorsStream = _service
+      .streamApprovedDoctors();
 
   Stream<List<AppointmentRecord>>? _appointmentsStream;
+  Stream<List<AppointmentRecord>>? _appointmentsTabStream;
   Stream<PatientProfile>? _profileStream;
+  Stream<PatientProfile>? _profileTabStream;
   Stream<List<AppNotification>>? _notificationsStream;
 
   @override
   void initState() {
     super.initState();
+    _initUserStreams();
+  }
+
+  void _initUserStreams() {
     final uid = _uid;
-    if (uid != null) {
+    if (uid != null && uid.isNotEmpty) {
       _appointmentsStream = _service.streamPatientAppointments(uid);
+      _appointmentsTabStream = _service.streamPatientAppointments(uid);
       _profileStream = _service.streamPatientProfile(uid);
+      _profileTabStream = _service.streamPatientProfile(uid);
       _notificationsStream = _service.streamNotifications(uid);
     }
+  }
+
+  void _retryProfileStreams() {
+    final uid = _uid;
+    if (!mounted) return;
+    setState(() {
+      _approvedDoctorsStream = _service.streamApprovedDoctors();
+      if (uid != null && uid.isNotEmpty) {
+        _profileStream = _service.streamPatientProfile(uid);
+        _profileTabStream = _service.streamPatientProfile(uid);
+      }
+    });
+  }
+
+  void _clearUserState() {
+    if (!mounted) return;
+    setState(() {
+      selectedIndex = 0;
+      _searchQuery = '';
+      _selectedSpecialty = 'All';
+      _appointmentsStream = null;
+      _appointmentsTabStream = null;
+      _profileStream = null;
+      _profileTabStream = null;
+      _notificationsStream = null;
+    });
   }
 
   Future<void> _bookAppointment(
@@ -100,10 +143,8 @@ class _MainScreenState extends State<MainScreen> {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => NotificationsScreen(
-          userId: uid,
-          firestoreService: _service,
-        ),
+        builder: (_) =>
+            NotificationsScreen(userId: uid, firestoreService: _service),
       ),
     );
   }
@@ -114,24 +155,11 @@ class _MainScreenState extends State<MainScreen> {
       body: StreamBuilder<List<Doctor>>(
         stream: _approvedDoctorsStream,
         builder: (context, doctorSnap) {
-          if (doctorSnap.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          if (doctorSnap.hasError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: EmptyStateCard(
-                  icon: Icons.error_outline,
-                  title: 'Unable to load doctors',
-                  message: '${doctorSnap.error}',
-                ),
-              ),
-            );
-          }
-
           final approvedDoctors = doctorSnap.data ?? const <Doctor>[];
+          final doctorsWaiting =
+              doctorSnap.connectionState == ConnectionState.waiting &&
+              !doctorSnap.hasData;
+          final doctorsError = doctorSnap.hasError ? doctorSnap.error : null;
 
           return StreamBuilder<PatientProfile>(
             stream: _profileStream,
@@ -154,45 +182,74 @@ class _MainScreenState extends State<MainScreen> {
                           .where((n) => !n.isRead)
                           .length;
 
+                      Widget doctorsLoadingOrError(Widget child) {
+                        if (doctorsWaiting) {
+                          return const Center(
+                            child: CircularProgressIndicator(),
+                          );
+                        }
+                        if (doctorsError != null) {
+                          return Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: EmptyStateCard(
+                                icon: Icons.error_outline,
+                                title: 'Unable to load doctors',
+                                message: '$doctorsError',
+                              ),
+                            ),
+                          );
+                        }
+                        return child;
+                      }
+
                       final pages = [
-                        HomeTab(
-                          doctors: approvedDoctors,
-                          profile: profile,
-                          upcomingReminders: upcomingSoon,
-                          unreadNotifications: unreadCount,
-                          onDoctorTap: _openDoctor,
-                          onSearchSubmitted: (q) =>
-                              _openDoctorsWithFilter(query: q),
-                          onSpecialtyTap: (spec) =>
-                              _openDoctorsWithFilter(specialty: spec),
-                          onSeeAll: () => _openDoctorsWithFilter(),
-                          onCompleteProfile: profile == null
-                              ? null
-                              : () => _openEditProfile(profile),
-                          onNotificationsTap: _openNotifications,
-                          onReminderTap: () =>
-                              setState(() => selectedIndex = 2),
+                        doctorsLoadingOrError(
+                          HomeTab(
+                            doctors: approvedDoctors,
+                            profile: profile,
+                            upcomingReminders: upcomingSoon,
+                            unreadNotifications: unreadCount,
+                            onDoctorTap: _openDoctor,
+                            onSearchSubmitted: (q) =>
+                                _openDoctorsWithFilter(query: q),
+                            onSpecialtyTap: (spec) =>
+                                _openDoctorsWithFilter(specialty: spec),
+                            onSeeAll: () => _openDoctorsWithFilter(),
+                            onCompleteProfile: profile == null
+                                ? null
+                                : () => _openEditProfile(profile),
+                            onNotificationsTap: _openNotifications,
+                            onReminderTap: () =>
+                                setState(() => selectedIndex = 2),
+                          ),
                         ),
-                        DoctorsTab(
-                          doctors: approvedDoctors,
-                          initialQuery: _searchQuery,
-                          initialSpecialty: _selectedSpecialty,
-                          onDoctorTap: _openDoctor,
-                          onFilterChanged: (q, spec) {
-                            _searchQuery = q;
-                            _selectedSpecialty = spec;
-                          },
+                        doctorsLoadingOrError(
+                          DoctorsTab(
+                            doctors: approvedDoctors,
+                            initialQuery: _searchQuery,
+                            initialSpecialty: _selectedSpecialty,
+                            onDoctorTap: _openDoctor,
+                            onFilterChanged: (q, spec) {
+                              _searchQuery = q;
+                              _selectedSpecialty = spec;
+                            },
+                          ),
                         ),
                         AppointmentsTab(
                           appointmentsStream:
-                              _appointmentsStream ?? const Stream.empty(),
+                              _appointmentsTabStream ?? const Stream.empty(),
+                          initialAppointments: apptSnap.data,
                           firestoreService: _service,
                         ),
                         ProfileTab(
-                          profileStream: _profileStream,
+                          profileStream: _profileTabStream,
+                          initialProfile: profile,
                           firestoreService: _service,
                           onOpenHistory: () =>
                               setState(() => selectedIndex = 2),
+                          onRetry: _retryProfileStreams,
+                          onBeforeSignOut: _clearUserState,
                         ),
                       ];
 
@@ -210,8 +267,6 @@ class _MainScreenState extends State<MainScreen> {
         onDestinationSelected: (index) {
           setState(() => selectedIndex = index);
         },
-        backgroundColor: Colors.white,
-        indicatorColor: AppTheme.primaryBlue.withValues(alpha: 0.12),
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.home_outlined),
@@ -306,16 +361,12 @@ class _HomeTabState extends State<HomeTab> {
           children: [
             Row(
               children: [
-                CircleAvatar(
+                UserAvatar(
+                  initials: widget.profile?.initials ?? 'CP',
+                  imageUrl: widget.profile?.profileImageUrl ?? '',
+                  localUid: widget.profile?.uid,
                   radius: 25,
-                  backgroundColor: AppTheme.softBlueSurface,
-                  child: Text(
-                    widget.profile?.initials ?? 'CP',
-                    style: const TextStyle(
-                      color: AppTheme.primaryBlue,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
+                  fontSize: 15,
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -534,11 +585,12 @@ class _HomeTabState extends State<HomeTab> {
               const EmptyStateCard(
                 icon: Icons.medical_services_outlined,
                 title: 'No approved doctors yet',
-                message:
-                    'Approved doctors will appear here as soon as an administrator verifies them.',
+                message: 'Approved doctors will appear here as soon as an administrator verifies them.',
               )
             else
-              ...widget.doctors.take(4).map(
+              ...widget.doctors
+                  .take(4)
+                  .map(
                     (doctor) => DoctorCard(
                       doctor: doctor,
                       onTap: () => widget.onDoctorTap(doctor),
@@ -635,7 +687,7 @@ class _SpecialtyItem extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(15),
             decoration: BoxDecoration(
-              color: const Color(0xFFE7F0FF),
+              color: AppTheme.softBlueSurface,
               borderRadius: BorderRadius.circular(15),
             ),
             child: Icon(icon, color: AppTheme.primaryBlue, size: 25),
@@ -715,18 +767,19 @@ class _DoctorsTabState extends State<DoctorsTab> {
     final query = _searchController.text.trim().toLowerCase();
 
     final filtered = widget.doctors.where((d) {
-      final matchesQuery = query.isEmpty ||
+      final matchesQuery =
+          query.isEmpty ||
           d.name.toLowerCase().contains(query) ||
           d.specialty.toLowerCase().contains(query) ||
           d.hospital.toLowerCase().contains(query) ||
           d.city.toLowerCase().contains(query);
 
-      final matchesSpecialty = _selectedSpecialty == 'All' ||
-          d.specialty.toLowerCase().contains(
-                _selectedSpecialty.toLowerCase(),
-              );
+      final matchesSpecialty =
+          _selectedSpecialty == 'All' ||
+          d.specialty.toLowerCase().contains(_selectedSpecialty.toLowerCase());
 
-      final matchesCity = _selectedCity == 'All' ||
+      final matchesCity =
+          _selectedCity == 'All' ||
           d.city.toLowerCase() == _selectedCity.toLowerCase();
 
       return matchesQuery && matchesSpecialty && matchesCity;
@@ -788,14 +841,14 @@ class _DoctorsTabState extends State<DoctorsTab> {
                   ),
                   const SizedBox(width: 10),
                   DropdownButton<String>(
-                    value: cities.contains(_selectedCity) ? _selectedCity : 'All',
+                    value: cities.contains(_selectedCity)
+                        ? _selectedCity
+                        : 'All',
                     underline: const SizedBox.shrink(),
                     items: cities
                         .map(
-                          (city) => DropdownMenuItem(
-                            value: city,
-                            child: Text(city),
-                          ),
+                          (city) =>
+                              DropdownMenuItem(value: city, child: Text(city)),
                         )
                         .toList(),
                     onChanged: (value) {
@@ -828,8 +881,9 @@ class _DoctorsTabState extends State<DoctorsTab> {
                         color: isSelected
                             ? AppTheme.primaryBlue
                             : AppTheme.darkText,
-                        fontWeight:
-                            isSelected ? FontWeight.bold : FontWeight.normal,
+                        fontWeight: isSelected
+                            ? FontWeight.bold
+                            : FontWeight.normal,
                       ),
                     ),
                   );
@@ -876,11 +930,13 @@ class _DoctorsTabState extends State<DoctorsTab> {
 
 class AppointmentsTab extends StatefulWidget {
   final Stream<List<AppointmentRecord>> appointmentsStream;
+  final List<AppointmentRecord>? initialAppointments;
   final FirestoreService firestoreService;
 
   const AppointmentsTab({
     super.key,
     required this.appointmentsStream,
+    this.initialAppointments,
     required this.firestoreService,
   });
 
@@ -939,9 +995,9 @@ class _AppointmentsTabState extends State<AppointmentsTab> {
         reason: reason,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Appointment cancelled.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Appointment cancelled.')));
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1006,6 +1062,7 @@ class _AppointmentsTabState extends State<AppointmentsTab> {
                       'all': 'All',
                       'pending': 'Pending',
                       'accepted': 'Accepted',
+                      'completed': 'Completed',
                       'history': 'History',
                     }.entries)
                       Padding(
@@ -1033,8 +1090,10 @@ class _AppointmentsTabState extends State<AppointmentsTab> {
               Expanded(
                 child: StreamBuilder<List<AppointmentRecord>>(
                   stream: widget.appointmentsStream,
+                  initialData: widget.initialAppointments,
                   builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) {
+                    if (snapshot.connectionState == ConnectionState.waiting &&
+                        !snapshot.hasData) {
                       return const Center(child: CircularProgressIndicator());
                     }
 
@@ -1055,6 +1114,8 @@ class _AppointmentsTabState extends State<AppointmentsTab> {
                           return appt.isPending;
                         case 'accepted':
                           return appt.isAccepted && !appt.isPastDate;
+                        case 'completed':
+                          return appt.isCompleted;
                         case 'history':
                           return appt.isHistory;
                         case 'all':
@@ -1103,11 +1164,10 @@ class _AppointmentsTabState extends State<AppointmentsTab> {
                                   : null,
                               onWriteReview: appt.canPatientReview
                                   ? () => ReviewDialog.show(
-                                        context,
-                                        appointment: appt,
-                                        firestoreService:
-                                            widget.firestoreService,
-                                      )
+                                      context,
+                                      appointment: appt,
+                                      firestoreService: widget.firestoreService,
+                                    )
                                   : null,
                             ),
                             child: Padding(
@@ -1196,9 +1256,9 @@ class _AppointmentsTabState extends State<AppointmentsTab> {
                                       if (appt.canPatientReview)
                                         ActionChip(
                                           avatar: const Icon(
-                                            Icons.star_outline,
+                                            Icons.star_outline_rounded,
                                             size: 16,
-                                            color: Colors.orange,
+                                            color: AppTheme.starAmber,
                                           ),
                                           label: const Text('Review'),
                                           onPressed: () => ReviewDialog.show(
@@ -1216,8 +1276,7 @@ class _AppointmentsTabState extends State<AppointmentsTab> {
                                         ),
                                       if (appt.canPatientCancel)
                                         TextButton(
-                                          onPressed: () =>
-                                              _confirmCancel(appt),
+                                          onPressed: () => _confirmCancel(appt),
                                           style: TextButton.styleFrom(
                                             foregroundColor: AppTheme.errorRed,
                                           ),
@@ -1233,10 +1292,10 @@ class _AppointmentsTabState extends State<AppointmentsTab> {
                                           ),
                                           onPressed: () =>
                                               ContactDialer.callClinic(
-                                            context,
-                                            phoneNumber: appt.clinicPhone,
-                                            clinicOrDoctorName: clinicName,
-                                          ),
+                                                context,
+                                                phoneNumber: appt.clinicPhone,
+                                                clinicOrDoctorName: clinicName,
+                                              ),
                                         ),
                                     ],
                                   ),
@@ -1280,303 +1339,345 @@ class _MetaChip extends StatelessWidget {
   }
 }
 
-class ProfileTab extends StatelessWidget {
+class ProfileTab extends StatefulWidget {
   final Stream<PatientProfile>? profileStream;
+  final PatientProfile? initialProfile;
   final FirestoreService firestoreService;
   final VoidCallback onOpenHistory;
+  final User? authUser;
+  final Duration loadingTimeout;
+  final VoidCallback? onRetry;
+  final VoidCallback? onBeforeSignOut;
+  final Future<void> Function()? signOut;
 
   const ProfileTab({
     super.key,
     required this.profileStream,
     required this.firestoreService,
     required this.onOpenHistory,
+    this.initialProfile,
+    this.authUser,
+    this.loadingTimeout = const Duration(seconds: 4),
+    this.onRetry,
+    this.onBeforeSignOut,
+    this.signOut,
   });
 
-  Future<void> _logout(BuildContext context) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Sign out?'),
-        content: const Text(
-          'Are you sure you want to sign out of your account?',
+  @override
+  State<ProfileTab> createState() => _ProfileTabState();
+}
+
+class _ProfileTabState extends State<ProfileTab> {
+  Timer? _loadingTimer;
+  bool _loadingTimedOut = false;
+  int _streamGeneration = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _startLoadingTimer();
+  }
+
+  @override
+  void didUpdateWidget(covariant ProfileTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.profileStream != oldWidget.profileStream ||
+        widget.initialProfile != oldWidget.initialProfile) {
+      if (widget.initialProfile != null) {
+        _cancelLoadingTimer();
+        _loadingTimedOut = false;
+      } else if (widget.profileStream != oldWidget.profileStream) {
+        _loadingTimedOut = false;
+        _startLoadingTimer();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _cancelLoadingTimer();
+    super.dispose();
+  }
+
+  void _cancelLoadingTimer() {
+    _loadingTimer?.cancel();
+    _loadingTimer = null;
+  }
+
+  void _startLoadingTimer() {
+    _cancelLoadingTimer();
+    if (widget.profileStream == null || widget.initialProfile != null) {
+      return;
+    }
+    _loadingTimer = Timer(widget.loadingTimeout, () {
+      if (!mounted) return;
+      setState(() => _loadingTimedOut = true);
+    });
+  }
+
+  void _handleRetry() {
+    setState(() {
+      _loadingTimedOut = false;
+      if (widget.onRetry == null &&
+          (widget.profileStream?.isBroadcast ?? false)) {
+        _streamGeneration++;
+      }
+    });
+    _startLoadingTimer();
+    widget.onRetry?.call();
+  }
+
+  User? _resolveAuthUser() {
+    if (widget.authUser != null) return widget.authUser;
+    try {
+      return FirebaseAuth.instance.currentUser;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _confirmAndSignOut() {
+    return AuthSignOutHelper.confirmAndSignOut(
+      context,
+      onClearState: widget.onBeforeSignOut,
+      signOut: widget.signOut,
+    );
+  }
+
+  void _openEditProfile(PatientProfile profile) {
+    if (profile.uid.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Account ID unavailable right now. Please tap Retry or sign in again.',
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Sign out'),
-          ),
-        ],
+      );
+      return;
+    }
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PatientProfileEditScreen(
+          profile: profile,
+          firestoreService: widget.firestoreService,
+        ),
       ),
     );
+  }
 
-    if (confirm != true) return;
-    await FirebaseAuth.instance.signOut();
+  /// Builds a scaffold with a persistent logout action in the app bar so the
+  /// user can always sign out even while loading or when Firestore fails.
+  Widget _scaffold({required Widget body}) {
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        automaticallyImplyLeading: false,
+        actions: [
+          TextButton.icon(
+            onPressed: _confirmAndSignOut,
+            icon: const Icon(Icons.logout_rounded, color: AppTheme.errorRed),
+            label: const Text(
+              'Logout',
+              style: TextStyle(
+                color: AppTheme.errorRed,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: body,
+    );
+  }
+
+  Widget _buildUnavailableState({
+    required IconData icon,
+    required String title,
+    required String message,
+  }) {
+    return _scaffold(
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(28),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                EmptyStateCard(icon: icon, title: title, message: message),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _handleRetry,
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const Text('Retry'),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                LogoutCard(onTap: _confirmAndSignOut),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final authUser = _resolveAuthUser();
+
+    if (widget.profileStream == null) {
+      if (authUser != null) {
+        return _scaffold(
+          body: _ProfileContent(
+            profile: PatientProfile.fromAuthUser(authUser),
+            firestoreService: widget.firestoreService,
+            onOpenHistory: widget.onOpenHistory,
+            onEditProfile: _openEditProfile,
+            onLogout: _confirmAndSignOut,
+            onRetry: _handleRetry,
+            isFallback: true,
+            statusMessage: 'Profile sync is unavailable. Showing your signed-in account details.',
+          ),
+        );
+      }
+
+      return _buildUnavailableState(
+        icon: Icons.person_off_outlined,
+        title: 'Profile Unavailable',
+        message: 'We could not find an active profile stream. Tap Retry or log out and sign in again.',
+      );
+    }
+
     return StreamBuilder<PatientProfile>(
-      stream: profileStream,
+      key: ValueKey('profile_stream_$_streamGeneration'),
+      stream: widget.profileStream,
+      initialData: widget.initialProfile,
       builder: (context, snapshot) {
-        final profile = snapshot.data;
-        if (profile == null) {
-          return const Center(child: CircularProgressIndicator());
+        // ── Error state ──────────────────────────────────────────────────────
+        if (snapshot.hasError) {
+          if (authUser != null) {
+            return _scaffold(
+              body: _ProfileContent(
+                profile: PatientProfile.fromAuthUser(authUser),
+                firestoreService: widget.firestoreService,
+                onOpenHistory: widget.onOpenHistory,
+                onEditProfile: _openEditProfile,
+                onLogout: _confirmAndSignOut,
+                onRetry: _handleRetry,
+                isFallback: true,
+                statusMessage: 'Could not load full profile from Firestore. Showing your account details.',
+              ),
+            );
+          }
+
+          return _buildUnavailableState(
+            icon: Icons.cloud_off_rounded,
+            title: 'Unable to Load Profile',
+            message:
+                'We could not reach your profile right now. Check your connection and tap Retry.\n\nDetails: ${snapshot.error}',
+          );
         }
 
-        return Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
-              children: [
-                const Text(
-                  'My Profile',
-                  style: TextStyle(
-                    fontSize: 27,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.darkText,
-                  ),
+        // ── Initial waiting state (with guaranteed timeout resolution) ──────
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            snapshot.data == null) {
+          if (_loadingTimedOut) {
+            if (authUser != null) {
+              return _scaffold(
+                body: _ProfileContent(
+                  profile: PatientProfile.fromAuthUser(authUser),
+                  firestoreService: widget.firestoreService,
+                  onOpenHistory: widget.onOpenHistory,
+                  onEditProfile: _openEditProfile,
+                  onLogout: _confirmAndSignOut,
+                  onRetry: _handleRetry,
+                  isFallback: true,
+                  statusMessage: 'Profile sync took too long. Showing your account details.',
                 ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Manage your personal details, prescriptions, and billing.',
-                  style: TextStyle(color: AppTheme.mutedText, fontSize: 14),
-                ),
-                const SizedBox(height: 22),
-                Container(
-                  padding: const EdgeInsets.all(22),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [
-                        AppTheme.primaryDarkBlue,
-                        AppTheme.primaryLightBlue,
-                      ],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
+              );
+            }
+
+            return _buildUnavailableState(
+              icon: Icons.hourglass_disabled_rounded,
+              title: 'Profile Loading Timed Out',
+              message: 'Your profile is taking too long to load. Tap Retry or log out safely.',
+            );
+          }
+
+          return _scaffold(
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const CircularProgressIndicator(),
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Loading your profile...',
+                      style: TextStyle(color: AppTheme.mutedText, fontSize: 14),
                     ),
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                  child: Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 34,
-                        backgroundColor: Colors.white,
-                        child: Text(
-                          profile.initials,
-                          style: const TextStyle(
-                            color: AppTheme.primaryBlue,
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              profile.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 19,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              profile.email,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 13,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              profile.phone.isEmpty
-                                  ? 'Phone number not set'
-                                  : profile.phone,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Edit profile',
-                        onPressed: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => PatientProfileEditScreen(
-                              profile: profile,
-                              firestoreService: firestoreService,
-                            ),
-                          ),
-                        ),
-                        icon: const Icon(Icons.edit, color: Colors.white),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 26),
-                const Text(
-                  'ACCOUNT & RECORDS',
-                  style: TextStyle(
-                    color: AppTheme.mutedText,
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                _ProfileOption(
-                  icon: Icons.person_outline,
-                  title: 'Personal Information',
-                  subtitle: profile.phone.isEmpty
-                      ? 'Add your phone number and health details'
-                      : 'Name, phone, blood group & emergency contact',
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => PatientProfileEditScreen(
-                        profile: profile,
-                        firestoreService: firestoreService,
-                      ),
+                    const SizedBox(height: 14),
+                    TextButton.icon(
+                      onPressed: _handleRetry,
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: const Text('Retry'),
                     ),
-                  ),
+                  ],
                 ),
-                _ProfileOption(
-                  icon: Icons.medication_outlined,
-                  title: 'My Prescriptions',
-                  subtitle: 'View digital prescriptions issued by your doctors',
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => PatientPrescriptionsScreen(
-                        patientId: profile.uid,
-                        firestoreService: firestoreService,
-                      ),
-                    ),
-                  ),
-                ),
-                _ProfileOption(
-                  icon: Icons.receipt_long_outlined,
-                  title: 'Consultation Fees & Billing',
-                  subtitle: 'Review saved consultation fees and payment state',
-                  onTap: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => BillingHistoryScreen(
-                        patientId: profile.uid,
-                        firestoreService: firestoreService,
-                      ),
-                    ),
-                  ),
-                ),
-                _ProfileOption(
-                  icon: Icons.history,
-                  title: 'Appointment History',
-                  subtitle: 'View pending, accepted, and past appointments',
-                  onTap: onOpenHistory,
-                ),
-                const SizedBox(height: 20),
-                const Text(
-                  'PREFERENCES',
-                  style: TextStyle(
-                    color: AppTheme.mutedText,
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Card(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  child: SwitchListTile(
-                    secondary: const Icon(
-                      Icons.notifications_outlined,
-                      color: AppTheme.primaryBlue,
-                    ),
-                    title: const Text('Appointment Notifications'),
-                    subtitle: const Text(
-                      'Enable in-app & reminder preference',
-                      style: TextStyle(fontSize: 12),
-                    ),
-                    value: profile.notificationsEnabled,
-                    onChanged: (val) async {
-                      await firestoreService.updateNotificationPreference(
-                        uid: profile.uid,
-                        enabled: val,
-                      );
-                    },
-                  ),
-                ),
-                _ProfileOption(
-                  icon: Icons.help_outline,
-                  title: 'Help & Support',
-                  subtitle: 'How CarePoint bookings and clinic contact work',
-                  onTap: () => showDialog<void>(
-                    context: context,
-                    builder: (dialogContext) => AlertDialog(
-                      title: const Text('CarePoint Help & Support'),
-                      content: const Text(
-                        '• Browse verified doctors and tap "Contact Clinic" to call the clinic directly.\n'
-                        '• Book available slots — confirmed slots are locked to prevent double booking.\n'
-                        '• Reschedule or cancel eligible appointments in the Bookings tab.\n'
-                        '• View digital prescriptions and leave ratings after accepted consultations.\n\n'
-                        'For medical emergencies, please contact local emergency services immediately.',
-                      ),
-                      actions: [
-                        FilledButton(
-                          onPressed: () => Navigator.pop(dialogContext),
-                          child: const Text('Close'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Card(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    side: BorderSide(color: Colors.red.shade100),
-                  ),
-                  child: ListTile(
-                    leading: const Icon(Icons.logout_rounded, color: Colors.red),
-                    title: const Text(
-                      'Sign Out',
-                      style: TextStyle(
-                        color: Colors.red,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    trailing: const Icon(
-                      Icons.arrow_forward_ios,
-                      size: 15,
-                      color: Colors.red,
-                    ),
-                    onTap: () => _logout(context),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                const Center(
-                  child: Text(
-                    'CarePoint • Version 1.0.0',
-                    style: TextStyle(color: AppTheme.mutedText, fontSize: 12),
-                  ),
-                ),
-              ],
+              ),
             ),
+          );
+        }
+
+        // ── Stream completed without data ────────────────────────────────────
+        final data = snapshot.data;
+        if (data == null) {
+          if (authUser != null) {
+            return _scaffold(
+              body: _ProfileContent(
+                profile: PatientProfile.fromAuthUser(authUser),
+                firestoreService: widget.firestoreService,
+                onOpenHistory: widget.onOpenHistory,
+                onEditProfile: _openEditProfile,
+                onLogout: _confirmAndSignOut,
+                onRetry: _handleRetry,
+                isFallback: true,
+                statusMessage: 'Profile document was not found. Showing your signed-in account details.',
+              ),
+            );
+          }
+
+          return _buildUnavailableState(
+            icon: Icons.person_search_outlined,
+            title: 'Profile Not Found',
+            message: 'Your profile record could not be loaded. Tap Retry or log out.',
+          );
+        }
+
+        _cancelLoadingTimer();
+
+        final statusMessage = data.existsInFirestore
+            ? null
+            : 'Profile record is missing in Firestore. Showing your account details — tap Edit Profile to save.';
+
+        return _scaffold(
+          body: _ProfileContent(
+            profile: data,
+            firestoreService: widget.firestoreService,
+            onOpenHistory: widget.onOpenHistory,
+            onEditProfile: _openEditProfile,
+            onLogout: _confirmAndSignOut,
+            onRetry: data.existsInFirestore ? null : _handleRetry,
+            isFallback: false,
+            statusMessage: statusMessage,
           ),
         );
       },
@@ -1584,32 +1685,327 @@ class ProfileTab extends StatelessWidget {
   }
 }
 
-class _ProfileOption extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
+// ─────────────────────────────────────────────────────────────────────────────
+// _ProfileContent — the actual scrollable profile body, reused across loaded,
+// missing-document, and Auth-fallback states in ProfileTab.
+// ─────────────────────────────────────────────────────────────────────────────
+class _ProfileContent extends StatelessWidget {
+  final PatientProfile profile;
+  final FirestoreService firestoreService;
+  final VoidCallback onOpenHistory;
+  final ValueChanged<PatientProfile> onEditProfile;
+  final VoidCallback onLogout;
+  final VoidCallback? onRetry;
 
-  const _ProfileOption({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
+  /// When [isFallback] is true, the notification toggle is disabled because
+  /// Firestore profile syncing failed or timed out.
+  final bool isFallback;
+
+  /// Optional non-blocking banner shown below the subtitle.
+  final String? statusMessage;
+
+  const _ProfileContent({
+    required this.profile,
+    required this.firestoreService,
+    required this.onOpenHistory,
+    required this.onEditProfile,
+    required this.onLogout,
+    this.onRetry,
+    this.isFallback = false,
+    this.statusMessage,
   });
+
+  void _openPatientScreen(BuildContext context, Widget screen) {
+    if (profile.uid.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Account ID unavailable right now. Please tap Retry or sign in again.',
+          ),
+        ),
+      );
+      return;
+    }
+    Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: ListTile(
-        leading: Icon(icon, color: AppTheme.primaryBlue),
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Text(
-          subtitle,
-          style: const TextStyle(fontSize: 12, color: AppTheme.mutedText),
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 30),
+          children: [
+            const Text(
+              'My Profile',
+              style: TextStyle(
+                fontSize: 27,
+                fontWeight: FontWeight.bold,
+                color: AppTheme.darkText,
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Manage your personal details, prescriptions, and billing.',
+              style: TextStyle(color: AppTheme.mutedText, fontSize: 14),
+            ),
+            if (statusMessage != null) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: AppTheme.warningOrange.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: AppTheme.warningOrange.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.info_outline_rounded,
+                      color: AppTheme.warningOrange,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        statusMessage!,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: AppTheme.darkText,
+                        ),
+                      ),
+                    ),
+                    if (onRetry != null)
+                      TextButton(
+                        onPressed: onRetry,
+                        child: const Text('Retry'),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 18),
+            // ── Header card ────────────────────────────────────────────────
+            Container(
+              padding: const EdgeInsets.all(22),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [AppTheme.primaryDarkBlue, AppTheme.primaryBlue],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: Row(
+                children: [
+                  ProfilePhotoAvatar(
+                    uid: profile.uid,
+                    initials: profile.initials,
+                    imageUrl: profile.profileImageUrl,
+                    radius: 36,
+                    enabled: !isFallback && profile.uid.isNotEmpty,
+                    backgroundColor: AppTheme.surfaceColor,
+                    foregroundColor: AppTheme.primaryBlue,
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          profile.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 19,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          profile.email.isEmpty
+                              ? 'Email not set'
+                              : profile.email,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 13,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          profile.phone.isEmpty
+                              ? 'Phone number not set'
+                              : profile.phone,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Edit Profile',
+                    onPressed: () => onEditProfile(profile),
+                    icon: const Icon(Icons.edit_outlined, color: Colors.white),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 26),
+            // ── Account & Records ──────────────────────────────────────────
+            const Text(
+              'ACCOUNT & RECORDS',
+              style: TextStyle(
+                color: AppTheme.mutedText,
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 1.2,
+              ),
+            ),
+            const SizedBox(height: 10),
+            ProfileOptionCard(
+              icon: Icons.person_outline_rounded,
+              title: 'Personal Information',
+              subtitle: profile.phone.isEmpty
+                  ? 'Add your phone number and health details'
+                  : '${profile.phone}${profile.bloodGroup.isNotEmpty ? ' • Blood Group ${profile.bloodGroup}' : ''}',
+              onTap: () => onEditProfile(profile),
+            ),
+            ProfileOptionCard(
+              icon: Icons.edit_outlined,
+              title: 'Edit Profile',
+              subtitle: 'Update name, phone, profile photo & emergency contact',
+              onTap: () => onEditProfile(profile),
+            ),
+            ProfileOptionCard(
+              icon: Icons.medication_outlined,
+              title: 'My Prescriptions',
+              subtitle: 'View digital prescriptions issued by your doctors',
+              onTap: () => _openPatientScreen(
+                context,
+                PatientPrescriptionsScreen(
+                  patientId: profile.uid,
+                  firestoreService: firestoreService,
+                ),
+              ),
+            ),
+            ProfileOptionCard(
+              icon: Icons.receipt_long_outlined,
+              title: 'Consultation Fees & Billing',
+              subtitle: 'Review saved consultation fees and payment state',
+              onTap: () => _openPatientScreen(
+                context,
+                BillingHistoryScreen(
+                  patientId: profile.uid,
+                  firestoreService: firestoreService,
+                ),
+              ),
+            ),
+            ProfileOptionCard(
+              icon: Icons.history_rounded,
+              title: 'Appointment History',
+              subtitle: 'View pending, accepted, and past appointments',
+              onTap: onOpenHistory,
+            ),
+            const SizedBox(height: 20),
+            // ── Preferences ────────────────────────────────────────────────
+            const Text(
+              'PREFERENCES',
+              style: TextStyle(
+                color: AppTheme.mutedText,
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 1.2,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Card(
+              margin: const EdgeInsets.only(bottom: 10),
+              child: SwitchListTile(
+                secondary: const Icon(
+                  Icons.notifications_outlined,
+                  color: AppTheme.primaryBlue,
+                ),
+                title: const Text(
+                  'Notification Preferences',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  isFallback
+                      ? 'Unavailable while profile sync is offline'
+                      : 'Enable in-app & reminder preference',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.mutedText,
+                  ),
+                ),
+                value: profile.notificationsEnabled,
+                onChanged: isFallback || profile.uid.isEmpty
+                    ? null
+                    : (val) async {
+                        try {
+                          await firestoreService.updateNotificationPreference(
+                            uid: profile.uid,
+                            enabled: val,
+                          );
+                        } catch (e) {
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Could not update notification preference: $e',
+                              ),
+                            ),
+                          );
+                        }
+                      },
+              ),
+            ),
+            ProfileOptionCard(
+              icon: Icons.help_outline_rounded,
+              title: 'Help and Support',
+              subtitle: 'How CarePoint bookings and clinic contact work',
+              onTap: () => showDialog<void>(
+                context: context,
+                builder: (dialogContext) => AlertDialog(
+                  title: const Text('CarePoint Help & Support'),
+                  content: const Text(
+                    '• Browse verified doctors and tap "Contact Clinic" to call the clinic directly.\n'
+                    '• Book available slots — confirmed slots are locked to prevent double booking.\n'
+                    '• Reschedule or cancel eligible appointments in the Bookings tab.\n'
+                    '• View digital prescriptions and leave ratings after accepted consultations.\n\n'
+                    'For medical emergencies, please contact local emergency services immediately.',
+                  ),
+                  actions: [
+                    FilledButton(
+                      onPressed: () => Navigator.pop(dialogContext),
+                      child: const Text('Close'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            LogoutCard(onTap: onLogout),
+            const SizedBox(height: 18),
+            const Center(
+              child: Text(
+                'CarePoint • Version 1.0.0',
+                style: TextStyle(color: AppTheme.mutedText, fontSize: 12),
+              ),
+            ),
+          ],
         ),
-        trailing: const Icon(Icons.arrow_forward_ios, size: 15),
-        onTap: onTap,
       ),
     );
   }

@@ -161,15 +161,17 @@ class _RescheduleScreenState extends State<RescheduleScreen> {
                             StreamBuilder<Set<String>>(
                               stream: widget.firestoreService
                                   .streamBookedTimeSlots(
-                                doctorId: doctor.id,
-                                dateKey: dateKey,
-                              ),
+                                    doctorId: doctor.id,
+                                    dateKey: dateKey,
+                                  ),
                               builder: (context, slotSnap) {
                                 final booked = slotSnap.data ?? <String>{};
                                 return Wrap(
                                   spacing: 10,
                                   runSpacing: 10,
-                                  children: doctor.availableTimeSlots.map((slot) {
+                                  children: doctor.availableTimeSlots.map((
+                                    slot,
+                                  ) {
                                     final isBooked = booked.contains(slot);
                                     final isPast = ScheduleHelper.isSlotInPast(
                                       selectedDate,
@@ -186,8 +188,8 @@ class _RescheduleScreenState extends State<RescheduleScreen> {
                                       onSelected: disabled || _saving
                                           ? null
                                           : (_) => setState(
-                                                () => selectedTime = slot,
-                                              ),
+                                              () => selectedTime = slot,
+                                            ),
                                       selectedColor: AppTheme.softBlueSurface,
                                     );
                                   }).toList(),
@@ -202,10 +204,9 @@ class _RescheduleScreenState extends State<RescheduleScreen> {
                   SizedBox(
                     height: 52,
                     child: FilledButton(
-                      onPressed:
-                          _saving || !isWorking || selectedTime == null
-                              ? null
-                              : _submit,
+                      onPressed: _saving || !isWorking || selectedTime == null
+                          ? null
+                          : _submit,
                       child: _saving
                           ? const SizedBox(
                               width: 22,
@@ -250,9 +251,7 @@ class _RescheduleScreenState extends State<RescheduleScreen> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.toString().replaceFirst('Exception: ', '')),
-        ),
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
       );
     } finally {
       if (mounted) setState(() => _saving = false);

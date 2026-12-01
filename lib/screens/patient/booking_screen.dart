@@ -77,7 +77,7 @@ class _BookingScreenState extends State<BookingScreen> {
             child: ListView(
               padding: const EdgeInsets.all(20),
               children: [
-                DoctorCard(doctor: widget.doctor, onTap: () {}),
+                DoctorCard(doctor: widget.doctor),
                 const SizedBox(height: 16),
                 Card(
                   child: Padding(
@@ -259,10 +259,10 @@ class _BookingScreenState extends State<BookingScreen> {
                                             () => selectedTime = time,
                                           ),
                                     selectedColor: AppTheme.softBlueSurface,
-                                    disabledColor: Colors.grey.shade100,
+                                    disabledColor: AppTheme.backgroundColor,
                                     labelStyle: TextStyle(
                                       color: disabled
-                                          ? Colors.grey
+                                          ? AppTheme.mutedText
                                           : isSelected
                                           ? AppTheme.primaryBlue
                                           : AppTheme.darkText,

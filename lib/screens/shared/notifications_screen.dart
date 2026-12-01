@@ -4,6 +4,7 @@ import '../../models/app_notification.dart';
 import '../../services/firestore_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
+import '../../widgets/appointment_detail_sheet.dart';
 import '../../widgets/carepoint_widgets.dart';
 
 class NotificationsScreen extends StatelessWidget {
@@ -15,6 +16,42 @@ class NotificationsScreen extends StatelessWidget {
     required this.userId,
     required this.firestoreService,
   });
+
+  Future<void> _openNotification(
+    BuildContext context,
+    AppNotification item,
+  ) async {
+    if (!item.isRead) {
+      await firestoreService.markNotificationRead(item.id);
+    }
+
+    if (item.appointmentId.isEmpty || !context.mounted) return;
+
+    try {
+      final appt = await firestoreService.getAppointmentById(
+        item.appointmentId,
+      );
+      if (!context.mounted) return;
+      if (appt == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Related appointment record was not found.'),
+          ),
+        );
+        return;
+      }
+      await AppointmentDetailSheet.show(
+        context,
+        appointment: appt,
+        isDoctorView: appt.doctorId == userId,
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not open appointment: $e')));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -61,8 +98,8 @@ class NotificationsScreen extends StatelessWidget {
                             ),
                           ),
                           TextButton.icon(
-                            onPressed: () =>
-                                firestoreService.markAllNotificationsRead(items),
+                            onPressed: () => firestoreService
+                                .markAllNotificationsRead(items),
                             icon: const Icon(Icons.done_all, size: 18),
                             label: const Text('Mark all read'),
                           ),
@@ -77,8 +114,7 @@ class NotificationsScreen extends StatelessWidget {
                               child: EmptyStateCard(
                                 icon: Icons.notifications_none_rounded,
                                 title: 'No notifications yet',
-                                message:
-                                    'Booking updates, confirmations, cancellations, and prescription alerts appear here.',
+                                message: 'Booking updates, confirmations, cancellations, and prescription alerts appear here.',
                               ),
                             ),
                           )
@@ -91,15 +127,11 @@ class NotificationsScreen extends StatelessWidget {
                                 margin: const EdgeInsets.only(bottom: 10),
                                 color: item.isRead
                                     ? Colors.white
-                                    : AppTheme.softBlueSurface
-                                        .withValues(alpha: 0.45),
+                                    : AppTheme.softBlueSurface.withValues(
+                                        alpha: 0.45,
+                                      ),
                                 child: ListTile(
-                                  onTap: () {
-                                    if (!item.isRead) {
-                                      firestoreService
-                                          .markNotificationRead(item.id);
-                                    }
-                                  },
+                                  onTap: () => _openNotification(context, item),
                                   leading: CircleAvatar(
                                     backgroundColor: AppTheme.softBlueSurface,
                                     child: Icon(
@@ -139,7 +171,13 @@ class NotificationsScreen extends StatelessWidget {
                                     ),
                                   ),
                                   trailing: item.isRead
-                                      ? null
+                                      ? (item.appointmentId.isNotEmpty
+                                            ? const Icon(
+                                                Icons.arrow_forward_ios,
+                                                size: 14,
+                                                color: AppTheme.mutedText,
+                                              )
+                                            : null)
                                       : const Icon(
                                           Icons.circle,
                                           size: 10,
@@ -162,6 +200,7 @@ class NotificationsScreen extends StatelessWidget {
   IconData _iconForType(String type) {
     if (type.contains('prescription')) return Icons.description_outlined;
     if (type.contains('accepted')) return Icons.check_circle_outline;
+    if (type.contains('completed')) return Icons.task_alt;
     if (type.contains('rejected') || type.contains('cancelled')) {
       return Icons.cancel_outlined;
     }

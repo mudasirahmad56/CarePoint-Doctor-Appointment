@@ -12,7 +12,9 @@ class Doctor {
   final String experience;
   final String rating;
   final String rawFee;
+  final String mobilePhone;
   final String clinicPhone;
+  final String emergencyContact;
   final String initials;
   final IconData icon;
   final String qualification;
@@ -21,10 +23,16 @@ class Doctor {
   final String city;
   final String clinicAddress;
   final String bio;
+  final String profileImageUrl;
   final String verificationStatus;
   final List<String> availableDays;
   final List<String> availableTimeSlots;
   final List<String> blockedDates;
+  final String startTime;
+  final String endTime;
+  final String breakStart;
+  final String breakEnd;
+  final int slotDurationMinutes;
   final int ratingCount;
   final double averageRating;
   final DateTime? createdAt;
@@ -37,7 +45,9 @@ class Doctor {
     this.experience = 'Not specified',
     this.rating = 'New',
     this.rawFee = '',
+    this.mobilePhone = '',
     this.clinicPhone = '',
+    this.emergencyContact = '',
     required this.initials,
     required this.icon,
     this.qualification = '',
@@ -46,10 +56,16 @@ class Doctor {
     this.city = '',
     this.clinicAddress = '',
     this.bio = '',
+    this.profileImageUrl = '',
     this.verificationStatus = 'pending',
     this.availableDays = ScheduleHelper.defaultAvailableDays,
     this.availableTimeSlots = ScheduleHelper.defaultAvailableSlots,
     this.blockedDates = const [],
+    this.startTime = '09:00 AM',
+    this.endTime = '06:00 PM',
+    this.breakStart = '01:00 PM',
+    this.breakEnd = '02:00 PM',
+    this.slotDurationMinutes = 60,
     this.ratingCount = 0,
     this.averageRating = 0,
     this.createdAt,
@@ -94,15 +110,19 @@ class Doctor {
     final blockedRaw = data['blockedDates'];
     final parsedBlocked = blockedRaw is List
         ? blockedRaw
-            .map((e) => e.toString().trim())
-            .where((e) => e.isNotEmpty)
-            .toList()
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toList()
         : <String>[];
 
     final ratingCountRaw = data['ratingCount'];
     final ratingCount = ratingCountRaw is num ? ratingCountRaw.toInt() : 0;
     final avgRaw = data['averageRating'];
     final averageRating = avgRaw is num ? avgRaw.toDouble() : 0.0;
+    final durationRaw = data['slotDurationMinutes'];
+    final slotDurationMinutes = durationRaw is num && durationRaw > 0
+        ? durationRaw.toInt()
+        : 60;
 
     final createdRaw = data['createdAt'];
 
@@ -114,7 +134,12 @@ class Doctor {
       experience: _cleanString(data['experience'], fallback: 'Not specified'),
       rating: _cleanString(data['rating'], fallback: 'New'),
       rawFee: data['fee']?.toString() ?? '',
+      mobilePhone: _cleanString(
+        data['mobilePhone'],
+        fallback: _cleanString(data['phone']),
+      ),
       clinicPhone: _cleanString(data['clinicPhone']),
+      emergencyContact: _cleanString(data['emergencyContact']),
       initials: _buildInitials(name),
       icon: iconForSpecialty(specialty),
       qualification: _cleanString(data['qualification']),
@@ -123,6 +148,7 @@ class Doctor {
       city: _cleanString(data['city']),
       clinicAddress: _cleanString(data['clinicAddress']),
       bio: _cleanString(data['bio']),
+      profileImageUrl: _cleanString(data['profileImageUrl']),
       verificationStatus: _cleanString(
         data['verificationStatus'],
         fallback: 'pending',
@@ -134,6 +160,11 @@ class Doctor {
           ? parsedSlots
           : ScheduleHelper.defaultAvailableSlots,
       blockedDates: parsedBlocked,
+      startTime: _cleanString(data['startTime'], fallback: '09:00 AM'),
+      endTime: _cleanString(data['endTime'], fallback: '06:00 PM'),
+      breakStart: _cleanString(data['breakStart'], fallback: '01:00 PM'),
+      breakEnd: _cleanString(data['breakEnd'], fallback: '02:00 PM'),
+      slotDurationMinutes: slotDurationMinutes,
       ratingCount: ratingCount,
       averageRating: averageRating,
       createdAt: createdRaw is Timestamp ? createdRaw.toDate() : null,

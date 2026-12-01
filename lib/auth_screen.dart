@@ -151,8 +151,8 @@ class _RoleCard extends StatelessWidget {
                 ),
               ),
               const Icon(
-                Icons.arrow_forward_ios,
-                size: 16,
+                Icons.chevron_right_rounded,
+                size: 22,
                 color: AppTheme.primaryBlue,
               ),
             ],
@@ -186,6 +186,7 @@ class _AuthScreenState extends State<AuthScreen> {
   final _hospitalController = TextEditingController();
   final _cityController = TextEditingController();
   final _clinicPhoneController = TextEditingController();
+  final _emergencyContactController = TextEditingController();
   final _experienceController = TextEditingController();
   final _feeController = TextEditingController();
 
@@ -216,6 +217,7 @@ class _AuthScreenState extends State<AuthScreen> {
     _hospitalController.dispose();
     _cityController.dispose();
     _clinicPhoneController.dispose();
+    _emergencyContactController.dispose();
     _experienceController.dispose();
     _feeController.dispose();
     super.dispose();
@@ -345,16 +347,20 @@ class _AuthScreenState extends State<AuthScreen> {
 
         final user = credential.user!;
         final name = _nameController.text.trim();
-        final phone = isDoctor
-            ? _clinicPhoneController.text.trim()
-            : _phoneController.text.trim();
+        final mobilePhone = PhoneHelper.normalize(_phoneController.text);
+        final clinicPhone = PhoneHelper.normalize(_clinicPhoneController.text);
+        final emergencyContact = PhoneHelper.normalize(
+          _emergencyContactController.text,
+        );
 
         await user.updateDisplayName(name);
 
         await firestore.collection('users').doc(user.uid).set({
           'name': name,
           'email': user.email,
-          'phone': phone,
+          'phone': mobilePhone,
+          if (isDoctor && emergencyContact.isNotEmpty)
+            'emergencyContact': emergencyContact,
           'role': widget.accountType,
           'isActive': true,
           'notificationsEnabled': true,
@@ -368,18 +374,26 @@ class _AuthScreenState extends State<AuthScreen> {
           await firestore.collection('doctors').doc(user.uid).set({
             'name': name,
             'email': user.email,
+            'mobilePhone': mobilePhone,
+            'clinicPhone': clinicPhone,
+            'emergencyContact': emergencyContact,
             'specialty': _specialtyController.text.trim(),
             'qualification': _qualificationController.text.trim(),
             'pmdcNumber': _pmdcController.text.trim(),
             'hospital': _hospitalController.text.trim(),
             'city': _cityController.text.trim(),
-            'clinicPhone': _clinicPhoneController.text.trim(),
             'experience': _experienceController.text.trim().isEmpty
                 ? 'Not specified'
                 : _experienceController.text.trim(),
             'fee': normalizedFee,
             'availableDays': ScheduleHelper.defaultAvailableDays,
             'availableTimeSlots': ScheduleHelper.defaultAvailableSlots,
+            'blockedDates': const <String>[],
+            'startTime': '09:00 AM',
+            'endTime': '06:00 PM',
+            'breakStart': '01:00 PM',
+            'breakEnd': '02:00 PM',
+            'slotDurationMinutes': 60,
             'verificationStatus': 'pending',
             'createdAt': FieldValue.serverTimestamp(),
           });
@@ -489,18 +503,17 @@ class _AuthScreenState extends State<AuthScreen> {
                         icon: Icons.person_outline,
                         validator: (v) => requiredValidator(v, 'your name'),
                       ),
-                      if (!isDoctor)
-                        buildField(
-                          controller: _phoneController,
-                          label: 'Phone Number',
-                          hint: 'e.g. +92 300 1234567',
-                          icon: Icons.phone_outlined,
-                          keyboardType: TextInputType.phone,
-                          validator: (v) => PhoneHelper.validateRequired(
-                            v,
-                            label: 'your phone number',
-                          ),
+                      buildField(
+                        controller: _phoneController,
+                        label: 'Mobile Number',
+                        hint: 'e.g. +92 300 1234567',
+                        icon: Icons.phone_android_outlined,
+                        keyboardType: TextInputType.phone,
+                        validator: (v) => PhoneHelper.validateRequired(
+                          v,
+                          label: 'your mobile number',
                         ),
+                      ),
                       if (isDoctor) ...[
                         buildField(
                           controller: _specialtyController,
@@ -540,14 +553,22 @@ class _AuthScreenState extends State<AuthScreen> {
                         ),
                         buildField(
                           controller: _clinicPhoneController,
-                          label: 'Clinic Phone Number',
+                          label: 'Clinic Contact Number',
                           hint: 'e.g. +92 300 1234567',
                           icon: Icons.phone_outlined,
                           keyboardType: TextInputType.phone,
                           validator: (v) => PhoneHelper.validateRequired(
                             v,
-                            label: 'clinic phone number',
+                            label: 'clinic contact number',
                           ),
+                        ),
+                        buildField(
+                          controller: _emergencyContactController,
+                          label: 'Emergency Contact Number (Optional)',
+                          hint: 'e.g. +92 300 7654321',
+                          icon: Icons.contact_phone_outlined,
+                          keyboardType: TextInputType.phone,
+                          validator: PhoneHelper.validateOptional,
                         ),
                         buildField(
                           controller: _experienceController,
@@ -576,13 +597,18 @@ class _AuthScreenState extends State<AuthScreen> {
                           margin: const EdgeInsets.only(bottom: 16),
                           padding: const EdgeInsets.all(13),
                           decoration: BoxDecoration(
-                            color: Colors.orange.withValues(alpha: 0.10),
+                            color: AppTheme.warningOrange.withValues(
+                              alpha: 0.10,
+                            ),
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: const Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Icon(Icons.info_outline, color: Colors.orange),
+                              Icon(
+                                Icons.info_outline,
+                                color: AppTheme.warningOrange,
+                              ),
                               SizedBox(width: 10),
                               Expanded(
                                 child: Text(

@@ -239,4 +239,55 @@ class ScheduleHelper {
     final currentMinutes = reference.hour * 60 + reference.minute;
     return minutes <= currentMinutes;
   }
+
+  /// Formats minutes since midnight into "hh:mm AM/PM".
+  static String formatMinutesToTime(int totalMinutes) {
+    final normalized = totalMinutes.clamp(0, 23 * 60 + 59);
+    final hour24 = normalized ~/ 60;
+    final minute = normalized % 60;
+    final period = hour24 >= 12 ? 'PM' : 'AM';
+    var hour12 = hour24 % 12;
+    if (hour12 == 0) hour12 = 12;
+    return '${hour12.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')} $period';
+  }
+
+  /// Generates chronological slots between [startTime] and [endTime], skipping optional break window.
+  static List<String> generateTimeSlots({
+    required String startTime,
+    required String endTime,
+    int durationMinutes = 60,
+    String? breakStart,
+    String? breakEnd,
+  }) {
+    final startMin = parseTimeToMinutes(startTime);
+    final endMin = parseTimeToMinutes(endTime);
+    if (startMin == null ||
+        endMin == null ||
+        durationMinutes <= 0 ||
+        startMin >= endMin) {
+      return const [];
+    }
+
+    final breakStartMin = breakStart != null
+        ? parseTimeToMinutes(breakStart)
+        : null;
+    final breakEndMin = breakEnd != null ? parseTimeToMinutes(breakEnd) : null;
+    final hasValidBreak =
+        breakStartMin != null &&
+        breakEndMin != null &&
+        breakStartMin < breakEndMin;
+
+    final result = <String>[];
+    var cursor = startMin;
+    while (cursor + durationMinutes <= endMin) {
+      final slotEnd = cursor + durationMinutes;
+      final overlapsBreak =
+          hasValidBreak && cursor < breakEndMin && slotEnd > breakStartMin;
+      if (!overlapsBreak) {
+        result.add(formatMinutesToTime(cursor));
+      }
+      cursor += durationMinutes;
+    }
+    return result;
+  }
 }
