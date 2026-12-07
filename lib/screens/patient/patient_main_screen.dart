@@ -12,8 +12,10 @@ import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
 import '../../utils/phone_launcher.dart';
 import '../../widgets/appointment_detail_sheet.dart';
+import '../../widgets/carepoint_animations.dart';
 import '../../widgets/carepoint_widgets.dart';
 import '../../widgets/profile_photo_picker.dart';
+import '../shared/medical_records_screen.dart';
 import '../shared/notifications_screen.dart';
 import '../shared/prescription_screens.dart';
 import 'doctor_details_screen.dart';
@@ -56,6 +58,7 @@ class _MainScreenState extends State<MainScreen> {
   Stream<PatientProfile>? _profileStream;
   Stream<PatientProfile>? _profileTabStream;
   Stream<List<AppNotification>>? _notificationsStream;
+  Stream<FirestoreSyncState>? _syncStream;
 
   @override
   void initState() {
@@ -71,6 +74,7 @@ class _MainScreenState extends State<MainScreen> {
       _profileStream = _service.streamPatientProfile(uid);
       _profileTabStream = _service.streamPatientProfile(uid);
       _notificationsStream = _service.streamNotifications(uid);
+      _syncStream = _service.streamSyncState(uid);
     }
   }
 
@@ -97,6 +101,7 @@ class _MainScreenState extends State<MainScreen> {
       _profileStream = null;
       _profileTabStream = null;
       _notificationsStream = null;
+      _syncStream = null;
     });
   }
 
@@ -127,7 +132,7 @@ class _MainScreenState extends State<MainScreen> {
   void _openDoctor(Doctor doctor) {
     Navigator.push(
       context,
-      MaterialPageRoute(
+      CarePointPageRoute(
         builder: (_) => DoctorDetailsScreen(
           doctor: doctor,
           onBook: _bookAppointment,
@@ -142,9 +147,44 @@ class _MainScreenState extends State<MainScreen> {
     if (uid == null) return;
     Navigator.push(
       context,
-      MaterialPageRoute(
+      CarePointPageRoute(
         builder: (_) =>
             NotificationsScreen(userId: uid, firestoreService: _service),
+      ),
+    );
+  }
+
+  void _openMedicalRecords() {
+    final uid = _uid;
+    if (uid == null) return;
+    Navigator.push(
+      context,
+      CarePointPageRoute(builder: (_) => MedicalRecordsScreen(uid: uid)),
+    );
+  }
+
+  void _openPrescriptions() {
+    final uid = _uid;
+    if (uid == null) return;
+    Navigator.push(
+      context,
+      CarePointPageRoute(
+        builder: (_) => PatientPrescriptionsScreen(
+          patientId: uid,
+          firestoreService: _service,
+        ),
+      ),
+    );
+  }
+
+  void _openBilling() {
+    final uid = _uid;
+    if (uid == null) return;
+    Navigator.push(
+      context,
+      CarePointPageRoute(
+        builder: (_) =>
+            BillingHistoryScreen(patientId: uid, firestoreService: _service),
       ),
     );
   }
@@ -184,9 +224,7 @@ class _MainScreenState extends State<MainScreen> {
 
                       Widget doctorsLoadingOrError(Widget child) {
                         if (doctorsWaiting) {
-                          return const Center(
-                            child: CircularProgressIndicator(),
-                          );
+                          return const ListCardSkeleton(count: 4);
                         }
                         if (doctorsError != null) {
                           return Center(
@@ -205,55 +243,83 @@ class _MainScreenState extends State<MainScreen> {
 
                       final pages = [
                         doctorsLoadingOrError(
-                          HomeTab(
-                            doctors: approvedDoctors,
-                            profile: profile,
-                            upcomingReminders: upcomingSoon,
-                            unreadNotifications: unreadCount,
-                            onDoctorTap: _openDoctor,
-                            onSearchSubmitted: (q) =>
-                                _openDoctorsWithFilter(query: q),
-                            onSpecialtyTap: (spec) =>
-                                _openDoctorsWithFilter(specialty: spec),
-                            onSeeAll: () => _openDoctorsWithFilter(),
-                            onCompleteProfile: profile == null
-                                ? null
-                                : () => _openEditProfile(profile),
-                            onNotificationsTap: _openNotifications,
-                            onReminderTap: () =>
-                                setState(() => selectedIndex = 2),
+                          KeyedSubtree(
+                            key: const ValueKey('patient_tab_0'),
+                            child: StreamBuilder<FirestoreSyncState>(
+                              stream: _syncStream,
+                              builder: (context, syncSnap) => HomeTab(
+                                doctors: approvedDoctors,
+                                profile: profile,
+                                upcomingReminders: upcomingSoon,
+                                unreadNotifications: unreadCount,
+                                syncState: syncSnap.data,
+                                onDoctorTap: _openDoctor,
+                                onSearchSubmitted: (q) =>
+                                    _openDoctorsWithFilter(query: q),
+                                onSpecialtyTap: (spec) =>
+                                    _openDoctorsWithFilter(specialty: spec),
+                                onSeeAll: () => _openDoctorsWithFilter(),
+                                onCompleteProfile: profile == null
+                                    ? null
+                                    : () => _openEditProfile(profile),
+                                onNotificationsTap: _openNotifications,
+                                onReminderTap: () =>
+                                    setState(() => selectedIndex = 2),
+                                onOpenPrescriptions: _openPrescriptions,
+                                onOpenMedicalRecords: _openMedicalRecords,
+                                onOpenBilling: _openBilling,
+                                onOpenProfile: () =>
+                                    setState(() => selectedIndex = 3),
+                              ),
+                            ),
                           ),
                         ),
                         doctorsLoadingOrError(
-                          DoctorsTab(
-                            doctors: approvedDoctors,
-                            initialQuery: _searchQuery,
-                            initialSpecialty: _selectedSpecialty,
-                            onDoctorTap: _openDoctor,
-                            onFilterChanged: (q, spec) {
-                              _searchQuery = q;
-                              _selectedSpecialty = spec;
-                            },
+                          KeyedSubtree(
+                            key: const ValueKey('patient_tab_1'),
+                            child: DoctorsTab(
+                              doctors: approvedDoctors,
+                              initialQuery: _searchQuery,
+                              initialSpecialty: _selectedSpecialty,
+                              onDoctorTap: _openDoctor,
+                              onFilterChanged: (q, spec) {
+                                _searchQuery = q;
+                                _selectedSpecialty = spec;
+                              },
+                            ),
                           ),
                         ),
-                        AppointmentsTab(
-                          appointmentsStream:
-                              _appointmentsTabStream ?? const Stream.empty(),
-                          initialAppointments: apptSnap.data,
-                          firestoreService: _service,
+                        KeyedSubtree(
+                          key: const ValueKey('patient_tab_2'),
+                          child: AppointmentsTab(
+                            appointmentsStream:
+                                _appointmentsTabStream ?? const Stream.empty(),
+                            initialAppointments: apptSnap.data,
+                            firestoreService: _service,
+                          ),
                         ),
-                        ProfileTab(
-                          profileStream: _profileTabStream,
-                          initialProfile: profile,
-                          firestoreService: _service,
-                          onOpenHistory: () =>
-                              setState(() => selectedIndex = 2),
-                          onRetry: _retryProfileStreams,
-                          onBeforeSignOut: _clearUserState,
+                        KeyedSubtree(
+                          key: const ValueKey('patient_tab_3'),
+                          child: ProfileTab(
+                            profileStream: _profileTabStream,
+                            initialProfile: profile,
+                            firestoreService: _service,
+                            onOpenHistory: () =>
+                                setState(() => selectedIndex = 2),
+                            onRetry: _retryProfileStreams,
+                            onBeforeSignOut: _clearUserState,
+                          ),
                         ),
                       ];
 
-                      return SafeArea(child: pages[selectedIndex]);
+                      return SafeArea(
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 220),
+                          switchInCurve: Curves.easeOutCubic,
+                          switchOutCurve: Curves.easeInCubic,
+                          child: pages[selectedIndex],
+                        ),
+                      );
                     },
                   );
                 },
@@ -296,7 +362,7 @@ class _MainScreenState extends State<MainScreen> {
   void _openEditProfile(PatientProfile profile) {
     Navigator.push(
       context,
-      MaterialPageRoute(
+      CarePointPageRoute(
         builder: (_) => PatientProfileEditScreen(
           profile: profile,
           firestoreService: _service,
@@ -311,6 +377,7 @@ class HomeTab extends StatefulWidget {
   final PatientProfile? profile;
   final List<AppointmentRecord> upcomingReminders;
   final int unreadNotifications;
+  final FirestoreSyncState? syncState;
   final ValueChanged<Doctor> onDoctorTap;
   final ValueChanged<String> onSearchSubmitted;
   final ValueChanged<String> onSpecialtyTap;
@@ -318,6 +385,10 @@ class HomeTab extends StatefulWidget {
   final VoidCallback? onCompleteProfile;
   final VoidCallback? onNotificationsTap;
   final VoidCallback? onReminderTap;
+  final VoidCallback? onOpenPrescriptions;
+  final VoidCallback? onOpenMedicalRecords;
+  final VoidCallback? onOpenBilling;
+  final VoidCallback? onOpenProfile;
 
   const HomeTab({
     super.key,
@@ -325,6 +396,7 @@ class HomeTab extends StatefulWidget {
     this.profile,
     this.upcomingReminders = const [],
     this.unreadNotifications = 0,
+    this.syncState,
     required this.onDoctorTap,
     required this.onSearchSubmitted,
     required this.onSpecialtyTap,
@@ -332,6 +404,10 @@ class HomeTab extends StatefulWidget {
     this.onCompleteProfile,
     this.onNotificationsTap,
     this.onReminderTap,
+    this.onOpenPrescriptions,
+    this.onOpenMedicalRecords,
+    this.onOpenBilling,
+    this.onOpenProfile,
   });
 
   @override
@@ -355,18 +431,20 @@ class _HomeTabState extends State<HomeTab> {
 
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 820),
+        constraints: const BoxConstraints(maxWidth: 840),
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
             Row(
               children: [
-                UserAvatar(
-                  initials: widget.profile?.initials ?? 'CP',
-                  imageUrl: widget.profile?.profileImageUrl ?? '',
-                  localUid: widget.profile?.uid,
-                  radius: 25,
-                  fontSize: 15,
+                GestureDetector(
+                  onTap: widget.onOpenProfile,
+                  child: UserAvatar(
+                    initials: widget.profile?.initials ?? 'CP',
+                    localUid: widget.profile?.uid,
+                    radius: 25,
+                    fontSize: 15,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -395,23 +473,37 @@ class _HomeTabState extends State<HomeTab> {
                     ],
                   ),
                 ),
+                if (widget.syncState != null) ...[
+                  SyncStatusChip(
+                    isFromCache: widget.syncState!.isFromCache,
+                    hasPendingWrites: widget.syncState!.hasPendingWrites,
+                  ),
+                  const SizedBox(width: 6),
+                ],
                 IconButton(
                   tooltip: 'Notifications',
                   onPressed: widget.onNotificationsTap,
                   icon: Badge(
                     isLabelVisible: widget.unreadNotifications > 0,
                     label: Text('${widget.unreadNotifications}'),
-                    child: const Icon(Icons.notifications_none, size: 28),
+                    child: const Icon(
+                      Icons.notifications_none,
+                      size: 27,
+                      color: AppTheme.darkText,
+                    ),
                   ),
                 ),
               ],
             ),
             if (widget.upcomingReminders.isNotEmpty) ...[
               const SizedBox(height: 16),
-              _UpcomingReminderBanner(
-                appointment: widget.upcomingReminders.first,
-                totalUpcoming: widget.upcomingReminders.length,
-                onTap: widget.onReminderTap,
+              StaggeredFadeSlide(
+                index: 0,
+                child: _UpcomingReminderBanner(
+                  appointment: widget.upcomingReminders.first,
+                  totalUpcoming: widget.upcomingReminders.length,
+                  onTap: widget.onReminderTap,
+                ),
               ),
             ],
             if (missingPhone && widget.onCompleteProfile != null) ...[
@@ -420,7 +512,7 @@ class _HomeTabState extends State<HomeTab> {
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: AppTheme.warningOrange.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(16),
                   border: Border.all(
                     color: AppTheme.warningOrange.withValues(alpha: 0.35),
                   ),
@@ -447,45 +539,114 @@ class _HomeTabState extends State<HomeTab> {
               ),
             ],
             const SizedBox(height: 20),
-            Container(
-              padding: const EdgeInsets.all(22),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [AppTheme.primaryDarkBlue, AppTheme.primaryLightBlue],
-                ),
-                borderRadius: BorderRadius.circular(22),
-              ),
-              child: const Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Your health matters!',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        SizedBox(height: 8),
-                        Text(
-                          'Book appointments with verified doctors, check clinic schedules, and receive digital prescriptions.',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 13.5,
-                            height: 1.4,
-                          ),
-                        ),
-                      ],
+            StaggeredFadeSlide(
+              index: 1,
+              child: Container(
+                padding: const EdgeInsets.all(22),
+                decoration: BoxDecoration(
+                  gradient: AppTheme.deepHeroGradient,
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppTheme.primaryGreen.withValues(alpha: 0.22),
+                      blurRadius: 20,
+                      offset: const Offset(0, 8),
                     ),
-                  ),
-                  SizedBox(width: 14),
-                  Icon(Icons.health_and_safety, color: Colors.white, size: 52),
-                ],
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.white.withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: const Text(
+                              'Trusted CarePoint Clinics',
+                              style: TextStyle(
+                                color: AppTheme.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          const Text(
+                            'Your health matters!',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 22,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Book appointments with verified doctors, check clinic schedules, and receive digital prescriptions.',
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.92),
+                              fontSize: 13.5,
+                              height: 1.4,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          FilledButton.tonalIcon(
+                            onPressed: widget.onSeeAll,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppTheme.white,
+                              foregroundColor: AppTheme.primaryGreen,
+                            ),
+                            icon: const Icon(
+                              Icons.calendar_month_rounded,
+                              size: 18,
+                            ),
+                            label: const Text('Explore Verified Doctors'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    const CarePointLogoAsset(size: 52, cornerRadius: 14),
+                  ],
+                ),
               ),
             ),
+            if (widget.onOpenPrescriptions != null ||
+                widget.onOpenMedicalRecords != null ||
+                widget.onOpenBilling != null) ...[
+              const SizedBox(height: 18),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  if (widget.onOpenPrescriptions != null)
+                    _QuickCareChip(
+                      icon: Icons.medication_outlined,
+                      label: 'Prescriptions',
+                      onTap: widget.onOpenPrescriptions!,
+                    ),
+                  if (widget.onOpenMedicalRecords != null)
+                    _QuickCareChip(
+                      icon: Icons.folder_shared_outlined,
+                      label: 'Medical Records',
+                      onTap: widget.onOpenMedicalRecords!,
+                    ),
+                  if (widget.onOpenBilling != null)
+                    _QuickCareChip(
+                      icon: Icons.receipt_long_outlined,
+                      label: 'Fees & Billing',
+                      onTap: widget.onOpenBilling!,
+                    ),
+                ],
+              ),
+            ],
             const SizedBox(height: 22),
             const Text(
               'Search Doctors',
@@ -504,7 +665,7 @@ class _HomeTabState extends State<HomeTab> {
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: IconButton(
                   tooltip: 'Search',
-                  icon: const Icon(Icons.arrow_forward),
+                  icon: const Icon(Icons.arrow_forward_rounded),
                   onPressed: () =>
                       widget.onSearchSubmitted(_searchController.text.trim()),
                 ),
@@ -536,27 +697,27 @@ class _HomeTabState extends State<HomeTab> {
               alignment: WrapAlignment.spaceBetween,
               children: [
                 _SpecialtyItem(
-                  icon: Icons.favorite,
+                  icon: Icons.favorite_rounded,
                   label: 'Heart',
                   onTap: () => widget.onSpecialtyTap('Cardiologist'),
                 ),
                 _SpecialtyItem(
-                  icon: Icons.psychology,
+                  icon: Icons.psychology_rounded,
                   label: 'Brain',
                   onTap: () => widget.onSpecialtyTap('Neurologist'),
                 ),
                 _SpecialtyItem(
-                  icon: Icons.face,
+                  icon: Icons.face_retouching_natural_rounded,
                   label: 'Skin',
                   onTap: () => widget.onSpecialtyTap('Dermatologist'),
                 ),
                 _SpecialtyItem(
-                  icon: Icons.health_and_safety,
+                  icon: Icons.health_and_safety_rounded,
                   label: 'Dental',
                   onTap: () => widget.onSpecialtyTap('Dentist'),
                 ),
                 _SpecialtyItem(
-                  icon: Icons.medical_services,
+                  icon: Icons.medical_services_rounded,
                   label: 'General',
                   onTap: () => widget.onSpecialtyTap('General'),
                 ),
@@ -590,13 +751,65 @@ class _HomeTabState extends State<HomeTab> {
             else
               ...widget.doctors
                   .take(4)
+                  .toList()
+                  .asMap()
+                  .entries
                   .map(
-                    (doctor) => DoctorCard(
-                      doctor: doctor,
-                      onTap: () => widget.onDoctorTap(doctor),
+                    (entry) => StaggeredFadeSlide(
+                      index: entry.key + 2,
+                      child: DoctorCard(
+                        doctor: entry.value,
+                        onTap: () => widget.onDoctorTap(entry.value),
+                      ),
                     ),
                   ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickCareChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  const _QuickCareChip({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedScaleTap(
+      onTap: onTap,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+          decoration: BoxDecoration(
+            color: AppTheme.surfaceColor,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppTheme.borderColor),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 17, color: AppTheme.primaryGreen),
+              const SizedBox(width: 7),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.darkText,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -616,49 +829,61 @@ class _UpcomingReminderBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: AppTheme.softBlueSurface,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            children: [
-              const Icon(Icons.alarm_on_rounded, color: AppTheme.primaryBlue),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      totalUpcoming > 1
-                          ? 'Upcoming Reminder ($totalUpcoming appointments soon)'
-                          : 'Upcoming Appointment Reminder',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.primaryDarkBlue,
-                        fontSize: 13,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${appointment.doctorName} • ${ScheduleHelper.formatReadableDate(appointment.appointmentDate)} at ${appointment.appointmentTime} (${appointment.status.toUpperCase()})',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        color: AppTheme.darkText,
-                      ),
-                    ),
-                  ],
+    return AnimatedScaleTap(
+      onTap: onTap,
+      child: Material(
+        color: AppTheme.lightGreen,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(18),
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: AppTheme.primaryGreen.withValues(alpha: 0.25),
+              ),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.alarm_on_rounded,
+                  color: AppTheme.primaryGreen,
                 ),
-              ),
-              const Icon(
-                Icons.arrow_forward_ios,
-                size: 14,
-                color: AppTheme.primaryBlue,
-              ),
-            ],
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        totalUpcoming > 1
+                            ? 'Upcoming Reminder ($totalUpcoming appointments soon)'
+                            : 'Upcoming Appointment Reminder',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.deepGreen,
+                          fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${appointment.doctorName} • ${ScheduleHelper.formatReadableDate(appointment.appointmentDate)} at ${appointment.appointmentTime} (${appointment.status.toUpperCase()})',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: AppTheme.darkText,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(
+                  Icons.arrow_forward_ios,
+                  size: 14,
+                  color: AppTheme.primaryGreen,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -679,25 +904,29 @@ class _SpecialtyItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return AnimatedScaleTap(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(15),
-      child: Column(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(15),
-            decoration: BoxDecoration(
-              color: AppTheme.softBlueSurface,
-              borderRadius: BorderRadius.circular(15),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(15),
+              decoration: BoxDecoration(
+                color: AppTheme.lightGreen,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppTheme.borderColor),
+              ),
+              child: Icon(icon, color: AppTheme.primaryGreen, size: 25),
             ),
-            child: Icon(icon, color: AppTheme.primaryBlue, size: 25),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            label,
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
-          ),
-        ],
+            const SizedBox(height: 6),
+            Text(
+              label,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -727,6 +956,7 @@ class _DoctorsTabState extends State<DoctorsTab> {
   late final TextEditingController _searchController;
   late String _selectedSpecialty;
   String _selectedCity = 'All';
+  String _sortBy = 'name'; // name, rating, fee
 
   @override
   void initState() {
@@ -785,9 +1015,19 @@ class _DoctorsTabState extends State<DoctorsTab> {
       return matchesQuery && matchesSpecialty && matchesCity;
     }).toList();
 
+    if (_sortBy == 'rating') {
+      filtered.sort((a, b) => b.averageRating.compareTo(a.averageRating));
+    } else if (_sortBy == 'fee') {
+      filtered.sort((a, b) {
+        final fa = FeeHelper.parseNumericFee(a.rawFee) ?? double.infinity;
+        final fb = FeeHelper.parseNumericFee(b.rawFee) ?? double.infinity;
+        return fa.compareTo(fb);
+      });
+    }
+
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 820),
+        constraints: const BoxConstraints(maxWidth: 840),
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
@@ -826,39 +1066,77 @@ class _DoctorsTabState extends State<DoctorsTab> {
               },
             ),
             const SizedBox(height: 12),
-            if (cities.length > 1) ...[
-              Row(
-                children: [
-                  const Icon(
-                    Icons.location_on_outlined,
-                    size: 18,
-                    color: AppTheme.primaryBlue,
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (cities.length > 1)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.location_on_outlined,
+                        size: 18,
+                        color: AppTheme.primaryGreen,
+                      ),
+                      const SizedBox(width: 6),
+                      DropdownButton<String>(
+                        value: cities.contains(_selectedCity)
+                            ? _selectedCity
+                            : 'All',
+                        underline: const SizedBox.shrink(),
+                        items: cities
+                            .map(
+                              (city) => DropdownMenuItem(
+                                value: city,
+                                child: Text(
+                                  city == 'All' ? 'All Cities' : city,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (value) {
+                          setState(() => _selectedCity = value ?? 'All');
+                        },
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  const Text(
-                    'City:',
-                    style: TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(width: 10),
-                  DropdownButton<String>(
-                    value: cities.contains(_selectedCity)
-                        ? _selectedCity
-                        : 'All',
-                    underline: const SizedBox.shrink(),
-                    items: cities
-                        .map(
-                          (city) =>
-                              DropdownMenuItem(value: city, child: Text(city)),
-                        )
-                        .toList(),
-                    onChanged: (value) {
-                      setState(() => _selectedCity = value ?? 'All');
-                    },
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-            ],
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.sort_rounded,
+                      size: 18,
+                      color: AppTheme.primaryGreen,
+                    ),
+                    const SizedBox(width: 6),
+                    DropdownButton<String>(
+                      value: _sortBy,
+                      underline: const SizedBox.shrink(),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'name',
+                          child: Text('Sort: A-Z'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'rating',
+                          child: Text('Top Rated'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'fee',
+                          child: Text('Lowest Fee'),
+                        ),
+                      ],
+                      onChanged: (value) {
+                        setState(() => _sortBy = value ?? 'name');
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
@@ -876,10 +1154,10 @@ class _DoctorsTabState extends State<DoctorsTab> {
                           spec,
                         );
                       },
-                      selectedColor: AppTheme.softBlueSurface,
+                      selectedColor: AppTheme.lightGreen,
                       labelStyle: TextStyle(
                         color: isSelected
-                            ? AppTheme.primaryBlue
+                            ? AppTheme.primaryGreen
                             : AppTheme.darkText,
                         fontWeight: isSelected
                             ? FontWeight.bold
@@ -907,6 +1185,7 @@ class _DoctorsTabState extends State<DoctorsTab> {
                             _searchController.clear();
                             _selectedSpecialty = 'All';
                             _selectedCity = 'All';
+                            _sortBy = 'name';
                           });
                           widget.onFilterChanged?.call('', 'All');
                         },
@@ -915,10 +1194,13 @@ class _DoctorsTabState extends State<DoctorsTab> {
                     : null,
               )
             else
-              ...filtered.map(
-                (doctor) => DoctorCard(
-                  doctor: doctor,
-                  onTap: () => widget.onDoctorTap(doctor),
+              ...filtered.asMap().entries.map(
+                (entry) => StaggeredFadeSlide(
+                  index: entry.key,
+                  child: DoctorCard(
+                    doctor: entry.value,
+                    onTap: () => widget.onDoctorTap(entry.value),
+                  ),
                 ),
               ),
           ],
@@ -1009,7 +1291,7 @@ class _AppointmentsTabState extends State<AppointmentsTab> {
   void _openReschedule(AppointmentRecord appt) {
     Navigator.push(
       context,
-      MaterialPageRoute(
+      CarePointPageRoute(
         builder: (_) => RescheduleScreen(
           appointment: appt,
           firestoreService: widget.firestoreService,
@@ -1021,7 +1303,7 @@ class _AppointmentsTabState extends State<AppointmentsTab> {
   void _openPrescription(AppointmentRecord appt) {
     Navigator.push(
       context,
-      MaterialPageRoute(
+      CarePointPageRoute(
         builder: (_) => PrescriptionViewScreen(
           appointmentId: appt.id,
           firestoreService: widget.firestoreService,
@@ -1072,10 +1354,10 @@ class _AppointmentsTabState extends State<AppointmentsTab> {
                           selected: _selectedFilter == entry.key,
                           onSelected: (_) =>
                               setState(() => _selectedFilter = entry.key),
-                          selectedColor: AppTheme.softBlueSurface,
+                          selectedColor: AppTheme.lightGreen,
                           labelStyle: TextStyle(
                             color: _selectedFilter == entry.key
-                                ? AppTheme.primaryBlue
+                                ? AppTheme.primaryGreen
                                 : AppTheme.darkText,
                             fontWeight: _selectedFilter == entry.key
                                 ? FontWeight.bold
@@ -1094,7 +1376,7 @@ class _AppointmentsTabState extends State<AppointmentsTab> {
                   builder: (context, snapshot) {
                     if (snapshot.connectionState == ConnectionState.waiting &&
                         !snapshot.hasData) {
-                      return const Center(child: CircularProgressIndicator());
+                      return const ListCardSkeleton(count: 3);
                     }
 
                     if (snapshot.hasError) {
@@ -1178,11 +1460,10 @@ class _AppointmentsTabState extends State<AppointmentsTab> {
                                   Row(
                                     children: [
                                       const CircleAvatar(
-                                        backgroundColor:
-                                            AppTheme.softBlueSurface,
+                                        backgroundColor: AppTheme.lightGreen,
                                         child: Icon(
                                           Icons.medical_services,
-                                          color: AppTheme.primaryBlue,
+                                          color: AppTheme.primaryGreen,
                                         ),
                                       ),
                                       const SizedBox(width: 12),
@@ -1202,7 +1483,7 @@ class _AppointmentsTabState extends State<AppointmentsTab> {
                                             Text(
                                               appt.doctorSpecialty,
                                               style: const TextStyle(
-                                                color: AppTheme.primaryBlue,
+                                                color: AppTheme.primaryGreen,
                                                 fontSize: 13,
                                               ),
                                             ),
@@ -1247,11 +1528,32 @@ class _AppointmentsTabState extends State<AppointmentsTab> {
                                           avatar: const Icon(
                                             Icons.medication_outlined,
                                             size: 16,
-                                            color: AppTheme.primaryBlue,
+                                            color: AppTheme.primaryGreen,
                                           ),
                                           label: const Text('Prescription'),
                                           onPressed: () =>
                                               _openPrescription(appt),
+                                        ),
+                                      if (appt.isPaid)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 4,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: AppTheme.lightGreen,
+                                            borderRadius: BorderRadius.circular(
+                                              8,
+                                            ),
+                                          ),
+                                          child: const Text(
+                                            'PAID',
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.bold,
+                                              color: AppTheme.primaryGreen,
+                                            ),
+                                          ),
                                         ),
                                       if (appt.canPatientReview)
                                         ActionChip(
@@ -1287,7 +1589,7 @@ class _AppointmentsTabState extends State<AppointmentsTab> {
                                           tooltip: 'Contact Clinic',
                                           icon: const Icon(
                                             Icons.phone_outlined,
-                                            color: AppTheme.primaryBlue,
+                                            color: AppTheme.primaryGreen,
                                             size: 20,
                                           ),
                                           onPressed: () =>
@@ -1795,11 +2097,7 @@ class _ProfileContent extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(22),
               decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [AppTheme.primaryDarkBlue, AppTheme.primaryBlue],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
+                color: AppTheme.primaryNavy,
                 borderRadius: BorderRadius.circular(24),
               ),
               child: Row(
@@ -1807,7 +2105,6 @@ class _ProfileContent extends StatelessWidget {
                   ProfilePhotoAvatar(
                     uid: profile.uid,
                     initials: profile.initials,
-                    imageUrl: profile.profileImageUrl,
                     radius: 36,
                     enabled: !isFallback && profile.uid.isNotEmpty,
                     backgroundColor: AppTheme.surfaceColor,

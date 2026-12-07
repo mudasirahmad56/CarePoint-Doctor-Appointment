@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../models/doctor.dart';
 import '../../models/patient_profile.dart';
+import '../../services/doctor_personal_info_service.dart';
 import '../../services/firestore_service.dart';
 import '../../services/profile_image_service.dart';
 import '../../theme/app_theme.dart';
@@ -76,8 +77,8 @@ class DoctorProfileScreen extends StatelessWidget {
               final notificationsEnabled =
                   userProfile?.notificationsEnabled ?? true;
 
-              // Merge fallback contact/image fields from users/{uid} when
-              // legacy doctors/{uid} documents haven't stored them yet.
+              // Merge fallback contact fields from users/{uid} when legacy
+              // doctors/{uid} documents haven't stored them yet.
               final effectiveDoctor = Doctor(
                 id: parsedDoctor.id,
                 name: parsedDoctor.name == 'Doctor' && userProfile != null
@@ -105,9 +106,6 @@ class DoctorProfileScreen extends StatelessWidget {
                 city: parsedDoctor.city,
                 clinicAddress: parsedDoctor.clinicAddress,
                 bio: parsedDoctor.bio,
-                profileImageUrl: parsedDoctor.profileImageUrl.isNotEmpty
-                    ? parsedDoctor.profileImageUrl
-                    : (userProfile?.profileImageUrl ?? ''),
                 verificationStatus: parsedDoctor.verificationStatus,
                 availableDays: parsedDoctor.availableDays,
                 availableTimeSlots: parsedDoctor.availableTimeSlots,
@@ -131,14 +129,7 @@ class DoctorProfileScreen extends StatelessWidget {
                       Container(
                         padding: const EdgeInsets.all(22),
                         decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [
-                              AppTheme.primaryDarkBlue,
-                              AppTheme.primaryBlue,
-                            ],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
+                          color: AppTheme.primaryNavy,
                           borderRadius: BorderRadius.circular(24),
                         ),
                         child: Row(
@@ -146,7 +137,6 @@ class DoctorProfileScreen extends StatelessWidget {
                             ProfilePhotoAvatar(
                               uid: doctorUid,
                               initials: effectiveDoctor.initials,
-                              imageUrl: effectiveDoctor.profileImageUrl,
                               radius: 36,
                               backgroundColor: AppTheme.surfaceColor,
                               foregroundColor: AppTheme.primaryBlue,
@@ -225,26 +215,70 @@ class DoctorProfileScreen extends StatelessWidget {
                                 ],
                               ),
                               const Divider(height: 22),
-                              InfoRow(
-                                icon: Icons.phone_android_outlined,
-                                label: 'Mobile No.',
-                                value: effectiveDoctor.mobilePhone.isEmpty
-                                    ? 'Not provided'
-                                    : effectiveDoctor.mobilePhone,
-                              ),
-                              InfoRow(
-                                icon: Icons.phone_outlined,
-                                label: 'Clinic Contact',
-                                value: effectiveDoctor.clinicPhone.isEmpty
-                                    ? 'Not provided'
-                                    : effectiveDoctor.clinicPhone,
-                              ),
-                              InfoRow(
-                                icon: Icons.contact_phone_outlined,
-                                label: 'Emergency',
-                                value: effectiveDoctor.emergencyContact.isEmpty
-                                    ? 'Not provided'
-                                    : effectiveDoctor.emergencyContact,
+                              FutureBuilder<DoctorPersonalInfo>(
+                                future: DoctorPersonalInfoService().load(
+                                  uid: doctorUid,
+                                  fallbackMobilePhone:
+                                      effectiveDoctor.mobilePhone,
+                                  fallbackEmergencyContact:
+                                      effectiveDoctor.emergencyContact,
+                                ),
+                                builder: (context, personalInfoSnapshot) {
+                                  if (personalInfoSnapshot.hasError) {
+                                    return Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 12,
+                                      ),
+                                      child: Text(
+                                        'Unable to load device-only contact details: ${personalInfoSnapshot.error}',
+                                        style: const TextStyle(
+                                          color: AppTheme.errorRed,
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                  if (!personalInfoSnapshot.hasData) {
+                                    return const Padding(
+                                      padding: EdgeInsets.symmetric(
+                                        vertical: 12,
+                                      ),
+                                      child: LinearProgressIndicator(),
+                                    );
+                                  }
+
+                                  final personalInfo =
+                                      personalInfoSnapshot.data!;
+                                  return Column(
+                                    children: [
+                                      InfoRow(
+                                        icon: Icons.phone_android_outlined,
+                                        label:
+                                            'Personal Mobile (on this device)',
+                                        value: personalInfo.mobilePhone.isEmpty
+                                            ? 'Not provided'
+                                            : personalInfo.mobilePhone,
+                                      ),
+                                      InfoRow(
+                                        icon: Icons.phone_outlined,
+                                        label: 'Clinic Contact',
+                                        value:
+                                            effectiveDoctor.clinicPhone.isEmpty
+                                            ? 'Not provided'
+                                            : effectiveDoctor.clinicPhone,
+                                      ),
+                                      InfoRow(
+                                        icon: Icons.contact_phone_outlined,
+                                        label: 'Emergency (on this device)',
+                                        value:
+                                            personalInfo
+                                                .emergencyContact
+                                                .isEmpty
+                                            ? 'Not provided'
+                                            : personalInfo.emergencyContact,
+                                      ),
+                                    ],
+                                  );
+                                },
                               ),
                               InfoRow(
                                 icon: Icons.school_outlined,
@@ -422,12 +456,14 @@ class DoctorProfileEditScreen extends StatefulWidget {
   final Doctor doctor;
   final FirestoreService firestoreService;
   final ProfileImageService? imageService;
+  final DoctorPersonalInfoService? personalInfoService;
 
   const DoctorProfileEditScreen({
     super.key,
     required this.doctor,
     required this.firestoreService,
     this.imageService,
+    this.personalInfoService,
   });
 
   @override
@@ -451,12 +487,16 @@ class _DoctorProfileEditScreenState extends State<DoctorProfileEditScreen> {
   late final TextEditingController _feeController;
   late final TextEditingController _bioController;
 
-  late String _profileImageUrl;
   bool _saving = false;
+  bool _loadingPersonalInfo = true;
+  String? _personalInfoLoadError;
+  late final DoctorPersonalInfoService _personalInfoService;
 
   @override
   void initState() {
     super.initState();
+    _personalInfoService =
+        widget.personalInfoService ?? DoctorPersonalInfoService();
     _nameController = TextEditingController(text: widget.doctor.name);
     _mobilePhoneController = TextEditingController(
       text: widget.doctor.mobilePhone,
@@ -484,7 +524,31 @@ class _DoctorProfileEditScreenState extends State<DoctorProfileEditScreen> {
     );
     _feeController = TextEditingController(text: widget.doctor.rawFee);
     _bioController = TextEditingController(text: widget.doctor.bio);
-    _profileImageUrl = widget.doctor.profileImageUrl;
+    _loadPersonalInfo();
+  }
+
+  Future<void> _loadPersonalInfo() async {
+    setState(() {
+      _loadingPersonalInfo = true;
+      _personalInfoLoadError = null;
+    });
+    try {
+      final info = await _personalInfoService.load(
+        uid: widget.doctor.id,
+        fallbackMobilePhone: widget.doctor.mobilePhone,
+        fallbackEmergencyContact: widget.doctor.emergencyContact,
+      );
+      if (!mounted) return;
+      _mobilePhoneController.text = info.mobilePhone;
+      _emergencyContactController.text = info.emergencyContact;
+      setState(() => _loadingPersonalInfo = false);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _personalInfoLoadError = error.toString();
+        _loadingPersonalInfo = false;
+      });
+    }
   }
 
   @override
@@ -506,10 +570,18 @@ class _DoctorProfileEditScreenState extends State<DoctorProfileEditScreen> {
   }
 
   Future<void> _save() async {
+    if (_loadingPersonalInfo || _personalInfoLoadError != null) return;
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
 
+    var personalInfoSaved = false;
     try {
+      await _personalInfoService.save(
+        uid: widget.doctor.id,
+        mobilePhone: _mobilePhoneController.text,
+        emergencyContact: _emergencyContactController.text,
+      );
+      personalInfoSaved = true;
       await widget.firestoreService.updateDoctorProfile(
         doctorUid: widget.doctor.id,
         name: _nameController.text,
@@ -520,9 +592,7 @@ class _DoctorProfileEditScreenState extends State<DoctorProfileEditScreen> {
             : null,
         hospital: _hospitalController.text,
         city: _cityController.text,
-        mobilePhone: _mobilePhoneController.text,
         clinicPhone: _clinicPhoneController.text,
-        emergencyContact: _emergencyContactController.text,
         clinicAddress: _clinicAddressController.text,
         experience: _experienceController.text,
         fee: _feeController.text,
@@ -532,12 +602,22 @@ class _DoctorProfileEditScreenState extends State<DoctorProfileEditScreen> {
       if (!mounted) return;
       Navigator.pop(context);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Doctor profile updated successfully.')),
+        const SnackBar(
+          content: Text(
+            'Doctor profile updated. Personal contact details were saved on this device.',
+          ),
+        ),
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not update doctor profile: $e')),
+        SnackBar(
+          content: Text(
+            personalInfoSaved
+                ? 'Contact details were saved on this device, but the shared clinic profile could not be updated: $e'
+                : 'Could not save doctor profile: $e',
+          ),
+        ),
       );
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -548,203 +628,233 @@ class _DoctorProfileEditScreenState extends State<DoctorProfileEditScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Edit Doctor Profile')),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 680),
-            child: Form(
-              key: _formKey,
-              child: ListView(
-                padding: const EdgeInsets.all(20),
-                children: [
-                  Center(
-                    child: Column(
+      body: _loadingPersonalInfo
+          ? const Center(child: CircularProgressIndicator())
+          : _personalInfoLoadError != null
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.error_outline_rounded,
+                      color: AppTheme.errorRed,
+                      size: 40,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Unable to load saved contact details: $_personalInfoLoadError',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: _loadPersonalInfo,
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : SafeArea(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 680),
+                  child: Form(
+                    key: _formKey,
+                    child: ListView(
+                      padding: const EdgeInsets.all(20),
                       children: [
-                        ProfilePhotoAvatar(
-                          uid: widget.doctor.id,
-                          initials: widget.doctor.initials,
-                          imageUrl: _profileImageUrl,
-                          radius: 44,
-                          imageService: widget.imageService,
+                        Center(
+                          child: Column(
+                            children: [
+                              ProfilePhotoAvatar(
+                                uid: widget.doctor.id,
+                                initials: widget.doctor.initials,
+                                radius: 44,
+                                imageService: widget.imageService,
+                              ),
+                              const SizedBox(height: 8),
+                              const Text(
+                                'Tap camera icon to change photo (saved on this device only)',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: AppTheme.mutedText,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'Tap camera icon to change photo (saved on this device only)',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: AppTheme.mutedText,
-                            fontSize: 12,
+                        const SizedBox(height: 18),
+                        TextFormField(
+                          controller: _nameController,
+                          decoration: const InputDecoration(
+                            labelText: 'Full Name',
+                            prefixIcon: Icon(Icons.person_outline_rounded),
+                          ),
+                          validator: (v) => v == null || v.trim().isEmpty
+                              ? 'Full name is required'
+                              : null,
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          initialValue: widget.doctor.email,
+                          enabled: false,
+                          decoration: const InputDecoration(
+                            labelText: 'Email Address',
+                            prefixIcon: Icon(Icons.email_outlined),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _mobilePhoneController,
+                          keyboardType: TextInputType.phone,
+                          decoration: const InputDecoration(
+                            labelText:
+                                'Personal Mobile Number (saved on this device)',
+                            hintText: 'e.g. +92 300 1234567',
+                            prefixIcon: Icon(Icons.phone_android_outlined),
+                          ),
+                          validator: PhoneHelper.validateOptional,
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _clinicPhoneController,
+                          keyboardType: TextInputType.phone,
+                          decoration: const InputDecoration(
+                            labelText: 'Clinic Contact Number',
+                            hintText: 'Used when patients tap Contact Clinic',
+                            prefixIcon: Icon(Icons.phone_outlined),
+                          ),
+                          validator: PhoneHelper.validateOptional,
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _emergencyContactController,
+                          keyboardType: TextInputType.phone,
+                          decoration: const InputDecoration(
+                            labelText: 'Emergency Contact Number (saved on this device)',
+                            hintText: 'e.g. +92 300 7654321',
+                            prefixIcon: Icon(Icons.contact_phone_outlined),
+                          ),
+                          validator: PhoneHelper.validateOptional,
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _specialtyController,
+                          decoration: const InputDecoration(
+                            labelText: 'Medical Specialty',
+                            prefixIcon: Icon(Icons.medical_services_outlined),
+                          ),
+                          validator: (v) => v == null || v.trim().isEmpty
+                              ? 'Specialty is required'
+                              : null,
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _qualificationController,
+                          decoration: const InputDecoration(
+                            labelText: 'Qualification',
+                            prefixIcon: Icon(Icons.school_outlined),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _pmdcController,
+                          enabled: widget.doctor.pmdcNumber.isEmpty,
+                          decoration: InputDecoration(
+                            labelText: 'PMDC Registration Number',
+                            prefixIcon: const Icon(Icons.badge_outlined),
+                            helperText: widget.doctor.pmdcNumber.isNotEmpty
+                                ? 'Verified registration numbers cannot be modified'
+                                : null,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _hospitalController,
+                          decoration: const InputDecoration(
+                            labelText: 'Hospital / Clinic Name',
+                            prefixIcon: Icon(Icons.local_hospital_outlined),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _cityController,
+                          decoration: const InputDecoration(
+                            labelText: 'City',
+                            prefixIcon: Icon(Icons.location_city_outlined),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _clinicAddressController,
+                          decoration: const InputDecoration(
+                            labelText: 'Clinic Address (shared with patients)',
+                            prefixIcon: Icon(Icons.place_outlined),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _experienceController,
+                          decoration: const InputDecoration(
+                            labelText: 'Years of Experience',
+                            hintText: 'e.g. 8 years',
+                            prefixIcon: Icon(Icons.work_history_outlined),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _feeController,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Consultation Fee (PKR)',
+                            hintText: 'Leave empty to show "Contact Clinic"',
+                            prefixIcon: Icon(Icons.payments_outlined),
+                          ),
+                          validator: (v) {
+                            if (v == null || v.trim().isEmpty) return null;
+                            if (FeeHelper.parseNumericFee(v) == null) {
+                              return 'Enter a valid positive amount or leave blank';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: _bioController,
+                          maxLines: 3,
+                          decoration: const InputDecoration(
+                            labelText: 'About / Bio (Optional)',
+                            prefixIcon: Icon(Icons.notes_outlined),
+                          ),
+                        ),
+                        const SizedBox(height: 24),
+                        SizedBox(
+                          height: 52,
+                          child: FilledButton(
+                            onPressed: _saving || _loadingPersonalInfo
+                                ? null
+                                : _save,
+                            child: _saving
+                                ? const SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                      color: Colors.white,
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Text('Save Changes'),
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 18),
-                  TextFormField(
-                    controller: _nameController,
-                    decoration: const InputDecoration(
-                      labelText: 'Full Name',
-                      prefixIcon: Icon(Icons.person_outline_rounded),
-                    ),
-                    validator: (v) => v == null || v.trim().isEmpty
-                        ? 'Full name is required'
-                        : null,
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    initialValue: widget.doctor.email,
-                    enabled: false,
-                    decoration: const InputDecoration(
-                      labelText: 'Email Address',
-                      prefixIcon: Icon(Icons.email_outlined),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _mobilePhoneController,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(
-                      labelText: 'Mobile Number',
-                      hintText: 'e.g. +92 300 1234567',
-                      prefixIcon: Icon(Icons.phone_android_outlined),
-                    ),
-                    validator: PhoneHelper.validateOptional,
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _clinicPhoneController,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(
-                      labelText: 'Clinic Contact Number',
-                      hintText: 'Used when patients tap Contact Clinic',
-                      prefixIcon: Icon(Icons.phone_outlined),
-                    ),
-                    validator: PhoneHelper.validateOptional,
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _emergencyContactController,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(
-                      labelText: 'Emergency Contact Number (Optional)',
-                      hintText: 'e.g. +92 300 7654321',
-                      prefixIcon: Icon(Icons.contact_phone_outlined),
-                    ),
-                    validator: PhoneHelper.validateOptional,
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _specialtyController,
-                    decoration: const InputDecoration(
-                      labelText: 'Medical Specialty',
-                      prefixIcon: Icon(Icons.medical_services_outlined),
-                    ),
-                    validator: (v) => v == null || v.trim().isEmpty
-                        ? 'Specialty is required'
-                        : null,
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _qualificationController,
-                    decoration: const InputDecoration(
-                      labelText: 'Qualification',
-                      prefixIcon: Icon(Icons.school_outlined),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _pmdcController,
-                    enabled: widget.doctor.pmdcNumber.isEmpty,
-                    decoration: InputDecoration(
-                      labelText: 'PMDC Registration Number',
-                      prefixIcon: const Icon(Icons.badge_outlined),
-                      helperText: widget.doctor.pmdcNumber.isNotEmpty
-                          ? 'Verified registration numbers cannot be modified'
-                          : null,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _hospitalController,
-                    decoration: const InputDecoration(
-                      labelText: 'Hospital / Clinic Name',
-                      prefixIcon: Icon(Icons.local_hospital_outlined),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _cityController,
-                    decoration: const InputDecoration(
-                      labelText: 'City',
-                      prefixIcon: Icon(Icons.location_city_outlined),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _clinicAddressController,
-                    decoration: const InputDecoration(
-                      labelText: 'Clinic Address (Optional)',
-                      prefixIcon: Icon(Icons.place_outlined),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _experienceController,
-                    decoration: const InputDecoration(
-                      labelText: 'Years of Experience',
-                      hintText: 'e.g. 8 years',
-                      prefixIcon: Icon(Icons.work_history_outlined),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _feeController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Consultation Fee (PKR)',
-                      hintText: 'Leave empty to show "Contact Clinic"',
-                      prefixIcon: Icon(Icons.payments_outlined),
-                    ),
-                    validator: (v) {
-                      if (v == null || v.trim().isEmpty) return null;
-                      if (FeeHelper.parseNumericFee(v) == null) {
-                        return 'Enter a valid positive amount or leave blank';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _bioController,
-                    maxLines: 3,
-                    decoration: const InputDecoration(
-                      labelText: 'About / Bio (Optional)',
-                      prefixIcon: Icon(Icons.notes_outlined),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  SizedBox(
-                    height: 52,
-                    child: FilledButton(
-                      onPressed: _saving ? null : _save,
-                      child: _saving
-                          ? const SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(
-                                color: Colors.white,
-                                strokeWidth: 2,
-                              ),
-                            )
-                          : const Text('Save Changes'),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -783,7 +893,6 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                 ProfilePhotoAvatar(
                   uid: profile.uid,
                   initials: profile.initials,
-                  imageUrl: profile.profileImageUrl,
                   radius: 38,
                   imageService: widget.imageService,
                 ),
@@ -888,14 +997,7 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                   Container(
                     padding: const EdgeInsets.all(22),
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [
-                          AppTheme.primaryDarkBlue,
-                          AppTheme.primaryBlue,
-                        ],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
+                      color: AppTheme.primaryNavy,
                       borderRadius: BorderRadius.circular(24),
                     ),
                     child: Row(
@@ -903,7 +1005,6 @@ class _AdminProfileScreenState extends State<AdminProfileScreen> {
                         ProfilePhotoAvatar(
                           uid: profile.uid,
                           initials: profile.initials,
-                          imageUrl: profile.profileImageUrl,
                           radius: 36,
                           backgroundColor: AppTheme.surfaceColor,
                           foregroundColor: AppTheme.primaryBlue,

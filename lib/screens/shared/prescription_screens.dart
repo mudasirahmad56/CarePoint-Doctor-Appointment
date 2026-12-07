@@ -5,7 +5,9 @@ import '../../models/prescription.dart';
 import '../../services/firestore_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
+import '../../widgets/carepoint_animations.dart';
 import '../../widgets/carepoint_widgets.dart';
+import 'medical_records_screen.dart';
 
 class PrescriptionEditorScreen extends StatefulWidget {
   final AppointmentRecord appointment;
@@ -363,6 +365,19 @@ class PrescriptionViewScreen extends StatelessWidget {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
+          if (snapshot.hasError) {
+            return Padding(
+              padding: const EdgeInsets.all(24),
+              child: Center(
+                child: EmptyStateCard(
+                  icon: Icons.lock_outline_rounded,
+                  title: 'Unable to load prescription',
+                  message:
+                      'This prescription could not be loaded. Check your account access and connection, then try again.\n${snapshot.error}',
+                ),
+              ),
+            );
+          }
           final pres = snapshot.data;
           if (pres == null) {
             return const Padding(
@@ -405,15 +420,44 @@ class PatientPrescriptionsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('My Prescriptions')),
+      appBar: AppBar(
+        title: const Text('My Prescriptions'),
+        actions: [
+          Tooltip(
+            message: 'Medical files saved on this device only. Digital prescriptions remain in Firestore.',
+            child: TextButton.icon(
+              onPressed: () => Navigator.push(
+                context,
+                CarePointPageRoute(
+                  builder: (_) => MedicalRecordsScreen(uid: patientId),
+                ),
+              ),
+              icon: const Icon(Icons.folder_shared_outlined, size: 18),
+              label: const Text('Local files'),
+            ),
+          ),
+          const SizedBox(width: 6),
+        ],
+      ),
       body: StreamBuilder<List<Prescription>>(
         stream: firestoreService.streamPatientPrescriptions(patientId),
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+          if (snapshot.connectionState == ConnectionState.waiting &&
+              !snapshot.hasData) {
+            return const ListCardSkeleton(count: 3);
           }
           if (snapshot.hasError) {
-            return Center(child: Text('Error: ${snapshot.error}'));
+            return Padding(
+              padding: const EdgeInsets.all(24),
+              child: Center(
+                child: EmptyStateCard(
+                  icon: Icons.lock_outline_rounded,
+                  title: 'Unable to load prescriptions',
+                  message:
+                      'Your digital prescriptions could not be loaded. This is not an empty prescription list.\n${snapshot.error}',
+                ),
+              ),
+            );
           }
 
           final list = snapshot.data ?? const <Prescription>[];
@@ -465,10 +509,10 @@ class _PrescriptionDetailCard extends StatelessWidget {
             Row(
               children: [
                 const CircleAvatar(
-                  backgroundColor: AppTheme.softBlueSurface,
+                  backgroundColor: AppTheme.lightGreen,
                   child: Icon(
                     Icons.medical_information,
-                    color: AppTheme.primaryBlue,
+                    color: AppTheme.primaryGreen,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -486,7 +530,7 @@ class _PrescriptionDetailCard extends StatelessWidget {
                       Text(
                         prescription.doctorSpecialty,
                         style: const TextStyle(
-                          color: AppTheme.primaryBlue,
+                          color: AppTheme.primaryGreen,
                           fontSize: 13,
                         ),
                       ),

@@ -4,6 +4,7 @@ import '../../models/doctor.dart';
 import '../../services/firestore_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
+import '../../widgets/carepoint_animations.dart';
 import '../../widgets/carepoint_widgets.dart';
 
 class BookingScreen extends StatefulWidget {
@@ -49,14 +50,22 @@ class _BookingScreenState extends State<BookingScreen> {
     super.dispose();
   }
 
-  DateTime _findInitialAvailableDate() {
-    final start = DateTime.now().add(const Duration(days: 1));
-    for (int i = 0; i < 14; i++) {
-      final candidate = DateTime(start.year, start.month, start.day + i);
+  List<DateTime> _nextAvailableDays({int count = 6}) {
+    final days = <DateTime>[];
+    final today = DateTime.now();
+    for (int i = 0; i < 30 && days.length < count; i++) {
+      final candidate = DateTime(today.year, today.month, today.day + i);
       if (widget.doctor.isAvailableOnDay(candidate)) {
-        return candidate;
+        days.add(candidate);
       }
     }
+    return days;
+  }
+
+  DateTime _findInitialAvailableDate() {
+    final available = _nextAvailableDays(count: 1);
+    if (available.isNotEmpty) return available.first;
+    final start = DateTime.now().add(const Duration(days: 1));
     return DateTime(start.year, start.month, start.day);
   }
 
@@ -101,7 +110,53 @@ class _BookingScreenState extends State<BookingScreen> {
                             color: AppTheme.mutedText,
                           ),
                         ),
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 12),
+                        Builder(
+                          builder: (context) {
+                            final quickDays = _nextAvailableDays();
+                            if (quickDays.isEmpty) {
+                              return const SizedBox.shrink();
+                            }
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  children: quickDays.map((day) {
+                                    final dayKey = ScheduleHelper.toDateKey(
+                                      day,
+                                    );
+                                    final selected = dayKey == dateKey;
+                                    return Padding(
+                                      padding: const EdgeInsets.only(right: 8),
+                                      child: ChoiceChip(
+                                        label: Text(
+                                          '${ScheduleHelper.weekdayShort(day)} ${day.day}',
+                                        ),
+                                        selected: selected,
+                                        selectedColor: AppTheme.lightGreen,
+                                        labelStyle: TextStyle(
+                                          color: selected
+                                              ? AppTheme.primaryGreen
+                                              : AppTheme.darkText,
+                                          fontWeight: selected
+                                              ? FontWeight.bold
+                                              : FontWeight.w500,
+                                        ),
+                                        onSelected: _isBooking
+                                            ? null
+                                            : (_) => setState(() {
+                                                selectedDate = day;
+                                                selectedTime = null;
+                                              }),
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
                         SizedBox(
                           width: double.infinity,
                           child: OutlinedButton.icon(
@@ -216,11 +271,15 @@ class _BookingScreenState extends State<BookingScreen> {
                             builder: (context, snapshot) {
                               if (snapshot.connectionState ==
                                   ConnectionState.waiting) {
-                                return const Padding(
-                                  padding: EdgeInsets.all(16),
-                                  child: Center(
-                                    child: CircularProgressIndicator(),
-                                  ),
+                                return const Wrap(
+                                  spacing: 10,
+                                  runSpacing: 10,
+                                  children: [
+                                    CarePointSkeletonBox(width: 90, height: 38),
+                                    CarePointSkeletonBox(width: 90, height: 38),
+                                    CarePointSkeletonBox(width: 90, height: 38),
+                                    CarePointSkeletonBox(width: 90, height: 38),
+                                  ],
                                 );
                               }
 
@@ -258,13 +317,13 @@ class _BookingScreenState extends State<BookingScreen> {
                                         : (_) => setState(
                                             () => selectedTime = time,
                                           ),
-                                    selectedColor: AppTheme.softBlueSurface,
+                                    selectedColor: AppTheme.lightGreen,
                                     disabledColor: AppTheme.backgroundColor,
                                     labelStyle: TextStyle(
                                       color: disabled
                                           ? AppTheme.mutedText
                                           : isSelected
-                                          ? AppTheme.primaryBlue
+                                          ? AppTheme.primaryGreen
                                           : AppTheme.darkText,
                                       fontWeight: isSelected
                                           ? FontWeight.bold
@@ -341,7 +400,7 @@ class _BookingScreenState extends State<BookingScreen> {
                             SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'Fee is settled directly at the clinic. Online payment gateway is not enabled yet.',
+                                'Fee is settled directly at the clinic and verified by the doctor or clinic desk.',
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: AppTheme.mutedText,
@@ -404,9 +463,19 @@ class _BookingScreenState extends State<BookingScreen> {
       );
 
       if (!mounted) return;
+      await BookingConfirmedDialog.show(
+        context,
+        doctorName: widget.doctor.name,
+        specialty: widget.doctor.specialty,
+        dateLabel: ScheduleHelper.formatReadableDate(selectedDate),
+        timeSlot: slot,
+        feeLabel: widget.doctor.formattedFee,
+      );
+      if (!mounted) return;
       navigator.popUntil((route) => route.isFirst);
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Appointment booked successfully!')),
+      CarePointFeedback.showSuccess(
+        context,
+        'Appointment requested! Track status in Bookings.',
       );
     } catch (e) {
       if (!mounted) return;

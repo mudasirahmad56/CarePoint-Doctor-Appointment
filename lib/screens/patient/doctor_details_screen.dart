@@ -6,6 +6,7 @@ import '../../services/firestore_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
 import '../../utils/phone_launcher.dart';
+import '../../widgets/carepoint_animations.dart';
 import '../../widgets/carepoint_widgets.dart';
 import 'booking_screen.dart';
 
@@ -54,7 +55,6 @@ class DoctorDetailsScreen extends StatelessWidget {
                       children: [
                         UserAvatar(
                           initials: doctor.initials,
-                          imageUrl: doctor.profileImageUrl,
                           radius: 48,
                           fontSize: 28,
                         ),
@@ -72,7 +72,7 @@ class DoctorDetailsScreen extends StatelessWidget {
                         Text(
                           doctor.specialty,
                           style: const TextStyle(
-                            color: AppTheme.primaryBlue,
+                            color: AppTheme.primaryGreen,
                             fontSize: 15.5,
                             fontWeight: FontWeight.w600,
                           ),
@@ -200,10 +200,10 @@ class DoctorDetailsScreen extends StatelessWidget {
                               .map(
                                 (day) => Chip(
                                   label: Text(day),
-                                  backgroundColor: AppTheme.softBlueSurface,
+                                  backgroundColor: AppTheme.lightGreen,
                                   side: BorderSide.none,
                                   labelStyle: const TextStyle(
-                                    color: AppTheme.primaryBlue,
+                                    color: AppTheme.primaryGreen,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
@@ -278,7 +278,7 @@ class DoctorDetailsScreen extends StatelessWidget {
                     onPressed: () {
                       Navigator.push(
                         context,
-                        MaterialPageRoute(
+                        CarePointPageRoute(
                           builder: (_) => BookingScreen(
                             doctor: doctor,
                             onBook: onBook,
@@ -418,7 +418,7 @@ class _DetailStat extends StatelessWidget {
         Text(
           value,
           style: const TextStyle(
-            color: AppTheme.primaryBlue,
+            color: AppTheme.primaryGreen,
             fontWeight: FontWeight.bold,
             fontSize: 15,
           ),

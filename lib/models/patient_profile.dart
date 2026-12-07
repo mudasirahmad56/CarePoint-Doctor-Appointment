@@ -12,7 +12,6 @@ class PatientProfile {
   final String bloodGroup;
   final String address;
   final String emergencyContact;
-  final String profileImageUrl;
   final String role;
   final bool isActive;
   final bool notificationsEnabled;
@@ -29,7 +28,6 @@ class PatientProfile {
     this.bloodGroup = '',
     this.address = '',
     this.emergencyContact = '',
-    this.profileImageUrl = '',
     this.role = 'patient',
     this.isActive = true,
     this.notificationsEnabled = true,
@@ -66,7 +64,6 @@ class PatientProfile {
       bloodGroup: _str(data['bloodGroup']),
       address: _str(data['address']),
       emergencyContact: _str(data['emergencyContact']),
-      profileImageUrl: _str(data['profileImageUrl']),
       role: _str(data['role'], fallback: 'patient'),
       isActive: data['isActive'] is bool ? data['isActive'] as bool : true,
       notificationsEnabled: data['notificationsEnabled'] is bool
@@ -86,7 +83,6 @@ class PatientProfile {
       name: displayName.isNotEmpty ? displayName : 'Patient',
       email: user.email ?? '',
       phone: user.phoneNumber?.trim() ?? '',
-      profileImageUrl: user.photoURL?.trim() ?? '',
       role: 'patient',
       existsInFirestore: false,
     );

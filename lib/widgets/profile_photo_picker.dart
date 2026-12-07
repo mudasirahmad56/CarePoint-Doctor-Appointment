@@ -1,20 +1,21 @@
-import 'package:flutter/foundation.dart';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../services/profile_image_service.dart';
 import '../theme/app_theme.dart';
+import 'carepoint_animations.dart';
 import 'carepoint_widgets.dart';
 
 enum _PhotoAction { camera, gallery, remove }
 
 /// Unified profile avatar with Camera badge, photo source sheet (Camera,
 /// Gallery, Remove), circular preview dialog, and device-local file persistence
-/// across Patient, Doctor, and Admin profiles (zero Firebase Storage / Blaze).
+/// across Patient, Doctor, and Admin profiles.
 class ProfilePhotoAvatar extends StatefulWidget {
   final String uid;
   final String initials;
-  final String imageUrl;
   final double radius;
   final bool enabled;
   final Color backgroundColor;
@@ -28,13 +29,12 @@ class ProfilePhotoAvatar extends StatefulWidget {
     super.key,
     required this.uid,
     required this.initials,
-    this.imageUrl = '',
     this.radius = 36,
     this.enabled = true,
-    this.backgroundColor = AppTheme.softBlueSurface,
-    this.foregroundColor = AppTheme.primaryBlue,
+    this.backgroundColor = AppTheme.lightGreen,
+    this.foregroundColor = AppTheme.primaryGreen,
     this.badgeBackgroundColor = AppTheme.surfaceColor,
-    this.badgeIconColor = AppTheme.primaryBlue,
+    this.badgeIconColor = AppTheme.primaryGreen,
     this.imageService,
     this.onLocalPhotoChanged,
   });
@@ -136,25 +136,24 @@ class _ProfilePhotoAvatarState extends State<ProfilePhotoAvatar> {
                   ],
                 ),
               ),
-              if (!kIsWeb)
-                ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: AppTheme.softBlueSurface,
-                    child: Icon(
-                      Icons.photo_camera_outlined,
-                      color: AppTheme.primaryBlue,
-                    ),
-                  ),
-                  title: const Text('Take Photo'),
-                  subtitle: const Text('Capture and crop a new photo'),
-                  onTap: () => Navigator.pop(sheetContext, _PhotoAction.camera),
-                ),
               ListTile(
                 leading: const CircleAvatar(
-                  backgroundColor: AppTheme.softBlueSurface,
+                  backgroundColor: AppTheme.lightGreen,
+                  child: Icon(
+                    Icons.photo_camera_outlined,
+                    color: AppTheme.primaryGreen,
+                  ),
+                ),
+                title: const Text('Take Photo'),
+                subtitle: const Text('Capture and crop a new photo'),
+                onTap: () => Navigator.pop(sheetContext, _PhotoAction.camera),
+              ),
+              ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: AppTheme.lightGreen,
                   child: Icon(
                     Icons.photo_library_outlined,
-                    color: AppTheme.primaryBlue,
+                    color: AppTheme.primaryGreen,
                   ),
                 ),
                 title: const Text('Choose from Gallery'),
@@ -215,7 +214,7 @@ class _ProfilePhotoAvatarState extends State<ProfilePhotoAvatar> {
       if (!mounted) return;
       setState(() => _localBytes = picked.bytes);
       widget.onLocalPhotoChanged?.call(true);
-      _showMessage('Profile picture saved locally on this device.');
+      _showMessage('Saved on this device.');
     } catch (e) {
       if (mounted) {
         _showMessage('$e');
@@ -229,7 +228,7 @@ class _ProfilePhotoAvatarState extends State<ProfilePhotoAvatar> {
 
   Future<bool?> _showPreviewDialog(PickedProfileImage image) {
     final sizeKb = (image.bytes.lengthInBytes / 1024).toStringAsFixed(0);
-    return showDialog<bool>(
+    return showCarePointDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Preview Local Profile Photo'),
@@ -240,7 +239,7 @@ class _ProfilePhotoAvatarState extends State<ProfilePhotoAvatar> {
               padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                border: Border.all(color: AppTheme.primaryBlue, width: 2.5),
+                border: Border.all(color: AppTheme.primaryGreen, width: 2.5),
               ),
               child: ClipOval(
                 child: SizedBox(
@@ -293,7 +292,7 @@ class _ProfilePhotoAvatarState extends State<ProfilePhotoAvatar> {
   }
 
   Future<void> _removePhoto() async {
-    final confirm = await showDialog<bool>(
+    final confirm = await showCarePointDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Remove Local Profile Photo?'),
@@ -363,7 +362,6 @@ class _ProfilePhotoAvatarState extends State<ProfilePhotoAvatar> {
               ),
               child: UserAvatar(
                 initials: widget.initials,
-                imageUrl: widget.imageUrl,
                 localBytes: _localBytes,
                 localUid: widget.uid,
                 imageService: _imageService,

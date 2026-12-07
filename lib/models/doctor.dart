@@ -23,7 +23,6 @@ class Doctor {
   final String city;
   final String clinicAddress;
   final String bio;
-  final String profileImageUrl;
   final String verificationStatus;
   final List<String> availableDays;
   final List<String> availableTimeSlots;
@@ -56,7 +55,6 @@ class Doctor {
     this.city = '',
     this.clinicAddress = '',
     this.bio = '',
-    this.profileImageUrl = '',
     this.verificationStatus = 'pending',
     this.availableDays = ScheduleHelper.defaultAvailableDays,
     this.availableTimeSlots = ScheduleHelper.defaultAvailableSlots,
@@ -119,6 +117,10 @@ class Doctor {
     final ratingCount = ratingCountRaw is num ? ratingCountRaw.toInt() : 0;
     final avgRaw = data['averageRating'];
     final averageRating = avgRaw is num ? avgRaw.toDouble() : 0.0;
+    final storedRating = _cleanString(data['rating']);
+    final displayRating = averageRating > 0
+        ? averageRating.toStringAsFixed(1)
+        : (storedRating.isEmpty ? 'New' : storedRating);
     final durationRaw = data['slotDurationMinutes'];
     final slotDurationMinutes = durationRaw is num && durationRaw > 0
         ? durationRaw.toInt()
@@ -132,7 +134,7 @@ class Doctor {
       email: _cleanString(data['email']),
       specialty: specialty,
       experience: _cleanString(data['experience'], fallback: 'Not specified'),
-      rating: _cleanString(data['rating'], fallback: 'New'),
+      rating: displayRating,
       rawFee: data['fee']?.toString() ?? '',
       mobilePhone: _cleanString(
         data['mobilePhone'],
@@ -148,7 +150,6 @@ class Doctor {
       city: _cleanString(data['city']),
       clinicAddress: _cleanString(data['clinicAddress']),
       bio: _cleanString(data['bio']),
-      profileImageUrl: _cleanString(data['profileImageUrl']),
       verificationStatus: _cleanString(
         data['verificationStatus'],
         fallback: 'pending',

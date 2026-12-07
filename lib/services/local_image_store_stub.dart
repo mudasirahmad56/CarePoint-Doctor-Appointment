@@ -22,7 +22,10 @@ class PlatformLocalImageStore {
       );
     }
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyFor(uid), base64Encode(bytes));
+    final saved = await prefs.setString(_keyFor(uid), base64Encode(bytes));
+    if (!saved) {
+      throw StateError('Could not persist the local profile picture.');
+    }
   }
 
   Future<Uint8List?> loadBytes(String uid) async {

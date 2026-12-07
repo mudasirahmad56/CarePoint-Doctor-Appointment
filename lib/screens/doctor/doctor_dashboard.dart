@@ -5,11 +5,13 @@ import 'package:flutter/material.dart';
 import '../../models/app_notification.dart';
 import '../../models/appointment.dart';
 import '../../models/doctor.dart';
+import '../../services/doctor_personal_info_service.dart';
 import '../../services/firestore_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
 import '../../utils/phone_launcher.dart';
 import '../../widgets/appointment_detail_sheet.dart';
+import '../../widgets/carepoint_animations.dart';
 import '../../widgets/carepoint_widgets.dart';
 import '../../widgets/profile_photo_picker.dart';
 import '../shared/notifications_screen.dart';
@@ -451,8 +453,10 @@ class _DoctorHeaderCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [AppTheme.primaryDarkBlue, AppTheme.primaryLightBlue],
+        gradient: LinearGradient(
+          colors: [AppTheme.primaryNavy, AppTheme.doctorTeal],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(22),
       ),
@@ -463,13 +467,14 @@ class _DoctorHeaderCard extends StatelessWidget {
             children: [
               UserAvatar(
                 initials: doctor.initials,
-                imageUrl: doctor.profileImageUrl,
                 localUid: doctor.id,
                 radius: 26,
                 backgroundColor: Colors.white,
                 foregroundColor: AppTheme.primaryBlue,
               ),
               const Spacer(),
+              const CarePointLogoAsset(size: 48, cornerRadius: 12),
+              const SizedBox(width: 10),
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
@@ -782,6 +787,10 @@ class _DoctorScheduleProfileTabState extends State<_DoctorScheduleProfileTab> {
   late int _durationMinutes;
   bool _hasBreak = true;
   bool _saving = false;
+  bool _loadingPersonalInfo = true;
+  String? _personalInfoLoadError;
+  late final DoctorPersonalInfoService _personalInfoService;
+  int _personalInfoLoadGeneration = 0;
 
   static const _timeChoices = [
     '07:00 AM',
@@ -804,6 +813,7 @@ class _DoctorScheduleProfileTabState extends State<_DoctorScheduleProfileTab> {
   @override
   void initState() {
     super.initState();
+    _personalInfoService = DoctorPersonalInfoService();
     _nameController = TextEditingController();
     _specialtyController = TextEditingController();
     _qualificationController = TextEditingController();
@@ -818,6 +828,7 @@ class _DoctorScheduleProfileTabState extends State<_DoctorScheduleProfileTab> {
     _feeController = TextEditingController();
     _bioController = TextEditingController();
     _syncFromDoctor(widget.doctor);
+    _loadPersonalInfo();
   }
 
   void _syncFromDoctor(Doctor doc) {
@@ -827,9 +838,7 @@ class _DoctorScheduleProfileTabState extends State<_DoctorScheduleProfileTab> {
     _pmdcController.text = doc.pmdcNumber;
     _hospitalController.text = doc.hospital;
     _cityController.text = doc.city;
-    _mobilePhoneController.text = doc.mobilePhone;
     _clinicPhoneController.text = doc.clinicPhone;
-    _emergencyContactController.text = doc.emergencyContact;
     _clinicAddressController.text = doc.clinicAddress;
     _experienceController.text = doc.experience == 'Not specified'
         ? ''
@@ -853,10 +862,44 @@ class _DoctorScheduleProfileTabState extends State<_DoctorScheduleProfileTab> {
         : 60;
   }
 
+  Future<void> _loadPersonalInfo() async {
+    final generation = ++_personalInfoLoadGeneration;
+    final doctor = widget.doctor;
+    setState(() {
+      _loadingPersonalInfo = true;
+      _personalInfoLoadError = null;
+    });
+    try {
+      final info = await _personalInfoService.load(
+        uid: doctor.id,
+        fallbackMobilePhone: doctor.mobilePhone,
+        fallbackEmergencyContact: doctor.emergencyContact,
+      );
+      if (!mounted ||
+          generation != _personalInfoLoadGeneration ||
+          doctor.id != widget.doctor.id) {
+        return;
+      }
+      _mobilePhoneController.text = info.mobilePhone;
+      _emergencyContactController.text = info.emergencyContact;
+      setState(() => _loadingPersonalInfo = false);
+    } catch (error) {
+      if (!mounted || generation != _personalInfoLoadGeneration) return;
+      setState(() {
+        _personalInfoLoadError = error.toString();
+        _loadingPersonalInfo = false;
+      });
+    }
+  }
+
   @override
   void didUpdateWidget(covariant _DoctorScheduleProfileTab oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (_saving) return;
+    final doctorChanged = oldWidget.doctor.id != widget.doctor.id;
+    if (doctorChanged) {
+      _loadPersonalInfo();
+    }
     if (oldWidget.doctor.id != widget.doctor.id ||
         oldWidget.doctor.name != widget.doctor.name ||
         oldWidget.doctor.mobilePhone != widget.doctor.mobilePhone ||
@@ -940,6 +983,7 @@ class _DoctorScheduleProfileTabState extends State<_DoctorScheduleProfileTab> {
   }
 
   Future<void> _saveAll() async {
+    if (_loadingPersonalInfo || _personalInfoLoadError != null) return;
     if (!_formKey.currentState!.validate()) return;
     if (_selectedDays.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -955,6 +999,7 @@ class _DoctorScheduleProfileTabState extends State<_DoctorScheduleProfileTab> {
     }
 
     setState(() => _saving = true);
+    var personalInfoSaved = false;
     try {
       final orderedDays = ScheduleHelper.allWeekdays
           .where((d) => _selectedDays.contains(d))
@@ -967,6 +1012,12 @@ class _DoctorScheduleProfileTabState extends State<_DoctorScheduleProfileTab> {
         );
       final sortedBlocked = _blockedDates.toList()..sort();
 
+      await _personalInfoService.save(
+        uid: widget.doctor.id,
+        mobilePhone: _mobilePhoneController.text,
+        emergencyContact: _emergencyContactController.text,
+      );
+      personalInfoSaved = true;
       await widget.firestoreService.updateDoctorProfile(
         doctorUid: widget.doctor.id,
         name: _nameController.text,
@@ -977,9 +1028,7 @@ class _DoctorScheduleProfileTabState extends State<_DoctorScheduleProfileTab> {
             : null,
         hospital: _hospitalController.text,
         city: _cityController.text,
-        mobilePhone: _mobilePhoneController.text,
         clinicPhone: _clinicPhoneController.text,
-        emergencyContact: _emergencyContactController.text,
         clinicAddress: _clinicAddressController.text,
         experience: _experienceController.text,
         fee: _feeController.text,
@@ -996,12 +1045,23 @@ class _DoctorScheduleProfileTabState extends State<_DoctorScheduleProfileTab> {
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Clinic profile & schedule saved.')),
+        const SnackBar(
+          content: Text(
+            'Clinic profile and schedule saved. Personal contact details are saved on this device.',
+          ),
+        ),
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Save failed: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            personalInfoSaved
+                ? 'Personal contact details were saved on this device, but the clinic profile could not be updated: $e'
+                : 'Save failed: $e',
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -1337,7 +1397,6 @@ class _DoctorScheduleProfileTabState extends State<_DoctorScheduleProfileTab> {
                             ProfilePhotoAvatar(
                               uid: widget.doctor.id,
                               initials: widget.doctor.initials,
-                              imageUrl: widget.doctor.profileImageUrl,
                               radius: 44,
                             ),
                             const SizedBox(height: 8),
@@ -1353,6 +1412,35 @@ class _DoctorScheduleProfileTabState extends State<_DoctorScheduleProfileTab> {
                         ),
                       ),
                       const SizedBox(height: 16),
+                      if (_loadingPersonalInfo ||
+                          _personalInfoLoadError != null)
+                        Card(
+                          color: _personalInfoLoadError != null
+                              ? AppTheme.errorRed.withValues(alpha: 0.08)
+                              : AppTheme.lightGreen,
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _personalInfoLoadError ?? 'Loading personal contact details saved on this device…',
+                                    style: TextStyle(
+                                      color: _personalInfoLoadError != null
+                                          ? AppTheme.errorRed
+                                          : AppTheme.darkText,
+                                    ),
+                                  ),
+                                ),
+                                if (_personalInfoLoadError != null)
+                                  TextButton(
+                                    onPressed: _loadPersonalInfo,
+                                    child: const Text('Retry'),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
                       TextFormField(
                         controller: _nameController,
                         decoration: const InputDecoration(
@@ -1377,10 +1465,13 @@ class _DoctorScheduleProfileTabState extends State<_DoctorScheduleProfileTab> {
                         controller: _mobilePhoneController,
                         keyboardType: TextInputType.phone,
                         decoration: const InputDecoration(
-                          labelText: 'Mobile Number',
+                          labelText: 'Personal Mobile Number (on this device)',
                           hintText: 'e.g. +92 300 1234567',
                           prefixIcon: Icon(Icons.phone_android_outlined),
                         ),
+                        enabled:
+                            !_loadingPersonalInfo &&
+                            _personalInfoLoadError == null,
                         validator: PhoneHelper.validateOptional,
                       ),
                       const SizedBox(height: 12),
@@ -1399,10 +1490,14 @@ class _DoctorScheduleProfileTabState extends State<_DoctorScheduleProfileTab> {
                         controller: _emergencyContactController,
                         keyboardType: TextInputType.phone,
                         decoration: const InputDecoration(
-                          labelText: 'Emergency Contact Number (Optional)',
+                          labelText:
+                              'Emergency Contact Number (on this device)',
                           hintText: 'e.g. +92 300 7654321',
                           prefixIcon: Icon(Icons.contact_phone_outlined),
                         ),
+                        enabled:
+                            !_loadingPersonalInfo &&
+                            _personalInfoLoadError == null,
                         validator: PhoneHelper.validateOptional,
                       ),
                       const SizedBox(height: 12),

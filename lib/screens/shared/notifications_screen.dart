@@ -5,6 +5,7 @@ import '../../services/firestore_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/appointment_detail_sheet.dart';
+import '../../widgets/carepoint_animations.dart';
 import '../../widgets/carepoint_widgets.dart';
 
 class NotificationsScreen extends StatelessWidget {
@@ -61,7 +62,7 @@ class NotificationsScreen extends StatelessWidget {
         stream: firestoreService.streamNotifications(userId),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const ListCardSkeleton(count: 4);
           }
           if (snapshot.hasError) {
             return Center(
@@ -94,7 +95,7 @@ class NotificationsScreen extends StatelessWidget {
                             '$unreadCount unread',
                             style: const TextStyle(
                               fontWeight: FontWeight.w600,
-                              color: AppTheme.primaryBlue,
+                              color: AppTheme.primaryGreen,
                             ),
                           ),
                           TextButton.icon(
@@ -123,66 +124,70 @@ class NotificationsScreen extends StatelessWidget {
                             itemCount: items.length,
                             itemBuilder: (context, index) {
                               final item = items[index];
-                              return Card(
-                                margin: const EdgeInsets.only(bottom: 10),
-                                color: item.isRead
-                                    ? Colors.white
-                                    : AppTheme.softBlueSurface.withValues(
-                                        alpha: 0.45,
-                                      ),
-                                child: ListTile(
-                                  onTap: () => _openNotification(context, item),
-                                  leading: CircleAvatar(
-                                    backgroundColor: AppTheme.softBlueSurface,
-                                    child: Icon(
-                                      _iconForType(item.type),
-                                      color: AppTheme.primaryBlue,
-                                    ),
-                                  ),
-                                  title: Text(
-                                    item.title,
-                                    style: TextStyle(
-                                      fontWeight: item.isRead
-                                          ? FontWeight.w600
-                                          : FontWeight.bold,
-                                      color: AppTheme.darkText,
-                                    ),
-                                  ),
-                                  subtitle: Padding(
-                                    padding: const EdgeInsets.only(top: 4),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(item.body),
-                                        if (item.createdAt != null) ...[
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            ScheduleHelper.formatReadableDate(
-                                              item.createdAt!,
-                                            ),
-                                            style: const TextStyle(
-                                              fontSize: 11,
-                                              color: AppTheme.mutedText,
-                                            ),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                  trailing: item.isRead
-                                      ? (item.appointmentId.isNotEmpty
-                                            ? const Icon(
-                                                Icons.arrow_forward_ios,
-                                                size: 14,
-                                                color: AppTheme.mutedText,
-                                              )
-                                            : null)
-                                      : const Icon(
-                                          Icons.circle,
-                                          size: 10,
-                                          color: AppTheme.primaryBlue,
+                              return StaggeredFadeSlide(
+                                index: index,
+                                child: Card(
+                                  margin: const EdgeInsets.only(bottom: 10),
+                                  color: item.isRead
+                                      ? Colors.white
+                                      : AppTheme.lightGreen.withValues(
+                                          alpha: 0.55,
                                         ),
+                                  child: ListTile(
+                                    onTap: () =>
+                                        _openNotification(context, item),
+                                    leading: CircleAvatar(
+                                      backgroundColor: AppTheme.lightGreen,
+                                      child: Icon(
+                                        _iconForType(item.type),
+                                        color: AppTheme.primaryGreen,
+                                      ),
+                                    ),
+                                    title: Text(
+                                      item.title,
+                                      style: TextStyle(
+                                        fontWeight: item.isRead
+                                            ? FontWeight.w600
+                                            : FontWeight.bold,
+                                        color: AppTheme.darkText,
+                                      ),
+                                    ),
+                                    subtitle: Padding(
+                                      padding: const EdgeInsets.only(top: 4),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(item.body),
+                                          if (item.createdAt != null) ...[
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              ScheduleHelper.formatReadableDate(
+                                                item.createdAt!,
+                                              ),
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                color: AppTheme.mutedText,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                    trailing: item.isRead
+                                        ? (item.appointmentId.isNotEmpty
+                                              ? const Icon(
+                                                  Icons.arrow_forward_ios,
+                                                  size: 14,
+                                                  color: AppTheme.mutedText,
+                                                )
+                                              : null)
+                                        : const Icon(
+                                            Icons.circle,
+                                            size: 10,
+                                            color: AppTheme.primaryGreen,
+                                          ),
+                                  ),
                                 ),
                               );
                             },

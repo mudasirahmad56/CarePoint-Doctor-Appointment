@@ -40,7 +40,19 @@ class PlatformLocalImageStore {
     final targetFile = File('${folder.path}${Platform.pathSeparator}$fileName');
     await targetFile.writeAsBytes(bytes, flush: true);
 
-    await prefs.setString(key, targetFile.path);
+    try {
+      final saved = await prefs.setString(key, targetFile.path);
+      if (!saved) {
+        throw StateError('Could not persist the local profile image path.');
+      }
+    } catch (_) {
+      try {
+        await targetFile.delete();
+      } catch (_) {
+        // Preserve the previous photo if the new path could not be saved.
+      }
+      rethrow;
+    }
 
     if (previousPath != null &&
         previousPath.isNotEmpty &&

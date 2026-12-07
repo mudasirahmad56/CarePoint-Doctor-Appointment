@@ -32,7 +32,6 @@ class _PatientProfileEditScreenState extends State<PatientProfileEditScreen> {
   late final TextEditingController _bloodGroupController;
   late final TextEditingController _addressController;
   late final TextEditingController _emergencyContactController;
-  late String _profileImageUrl;
   late String _gender;
   bool _saving = false;
 
@@ -51,7 +50,6 @@ class _PatientProfileEditScreenState extends State<PatientProfileEditScreen> {
     _emergencyContactController = TextEditingController(
       text: widget.profile.emergencyContact,
     );
-    _profileImageUrl = widget.profile.profileImageUrl;
     _gender = _genderOptions.contains(widget.profile.gender)
         ? widget.profile.gender
         : '';
@@ -118,7 +116,6 @@ class _PatientProfileEditScreenState extends State<PatientProfileEditScreen> {
                         ProfilePhotoAvatar(
                           uid: widget.profile.uid,
                           initials: widget.profile.initials,
-                          imageUrl: _profileImageUrl,
                           radius: 44,
                           imageService: widget.imageService,
                         ),
@@ -256,7 +253,7 @@ class _PatientProfileEditScreenState extends State<PatientProfileEditScreen> {
                     child: FilledButton(
                       onPressed: _saving ? null : _save,
                       style: FilledButton.styleFrom(
-                        backgroundColor: AppTheme.primaryBlue,
+                        backgroundColor: AppTheme.primaryGreen,
                       ),
                       child: _saving
                           ? const SizedBox(

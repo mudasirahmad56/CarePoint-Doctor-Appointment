@@ -56,11 +56,13 @@ lib/
 - `users/{uid}` — Patient, doctor, and admin profile records (`role`, `isActive`, `phone`, personal info).
 - `admins/{uid}` — Trusted admin registry (read-only for owner; created exclusively via Firebase Console / Admin SDK).
 - `doctors/{uid}` — Doctor profiles (`doctorId == uid == appointment.doctorId`), schedules (`availableDays`, `availableTimeSlots`, `blockedDates`), and rating aggregates (`rating`, `averageRating`, `ratingCount`).
-- `appointments/{id}` — Booking records linking `patientId`, `doctorId`, `slotId`, `status`, `fee`, `paymentStatus`, `hasPrescription`, `hasReview`.
-- `appointment_slots/{doctorId}_{dateKey}_{slotSlug}` — Transactionally locked slot documents preventing double bookings.
-- `prescriptions/{appointmentId}` — Digital prescriptions issued by the assigned doctor for accepted appointments.
-- `reviews/{appointmentId}` — Patient reviews (1 per accepted appointment).
-- `notifications/{id}` — In-app notifications for booking requests, approvals, rejections, cancellations, reschedules, and prescriptions.
+- `appointments/{id}` — Booking records linking `patientId`, `doctorId`, `slotId`, `status`, `fee`, `paymentStatus`, `hasPrescription`, and `hasReview`. Consultation billing/payment fields are stored here; there is no separate billing collection.
+- `appointment_slots/{doctorId}_{dateKey}_{slotSlug}` — Transactionally locked schedule metadata. New documents omit `patientId`; legacy documents may still contain it.
+- `prescriptions/{appointmentId}` — Digital prescriptions issued by the assigned doctor for accepted or completed appointments.
+- `reviews/{appointmentId}` — One patient review per accepted or completed appointment.
+- `notifications/{id}` — In-app notifications tied to an appointment and its authorized participants.
+
+The rules restrict patient and doctor appointment reads to participants, prescription reads to the matching patient/doctor or a trusted administrator, review reads to signed-in users, and notification reads to recipients. Slot metadata is readable by signed-in users for availability; migrate legacy slot documents to remove their `patientId` field before treating that identifier as private.
 
 ---
 
@@ -92,5 +94,16 @@ flutter analyze
 flutter test
 flutter build web
 ```
+
+Firestore rules are tested separately against the local Emulator Suite:
+
+```bash
+npm install
+npm run test:firestore-rules
+```
+
+This command uses the emulator-only project ID `demo-carepoint-rules`; it does not deploy rules or access the configured production project. It requires Firebase CLI, JDK 21 or later, and Node.js 24.12 or later.
+
+Legacy slot cleanup is available in `scripts/migrate_legacy_appointment_slots.mjs`. It requires an explicit `--project=<project-id>` and is dry-run by default. To write, both `--apply` and `--confirm-project=<same-project-id>` are required. The emulator test exercises the write path; no production migration has been run. Review the dry-run output and select the intended Firebase project carefully before any manual use, as the script uses Firebase Admin credentials outside the emulator.
 
 See [DEPLOYMENT_AND_TESTING.md](DEPLOYMENT_AND_TESTING.md) for the Firestore Security Rules matrix, automated test summary, and Android/Web release steps.

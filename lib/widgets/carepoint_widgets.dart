@@ -9,6 +9,7 @@ import '../services/profile_image_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../utils/phone_launcher.dart';
+import 'carepoint_animations.dart';
 
 /// Marks subtrees hosted inside root [AuthGate] so sign-out resets to root cleanly.
 class AuthGateScope extends InheritedWidget {
@@ -32,7 +33,7 @@ class AuthSignOutHelper {
     Future<void> Function()? signOut,
     WidgetBuilder? fallbackDestinationBuilder,
   }) async {
-    final confirm = await showDialog<bool>(
+    final confirm = await showCarePointDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Sign out?'),
@@ -78,7 +79,7 @@ class AuthSignOutHelper {
         navigator.popUntil((route) => route.isFirst);
       } else {
         await navigator.pushAndRemoveUntil(
-          MaterialPageRoute(
+          CarePointPageRoute(
             builder:
                 fallbackDestinationBuilder ??
                 (_) => const RoleSelectionScreen(),
@@ -149,13 +150,13 @@ class ConsultationFeePill extends StatelessWidget {
           vertical: compact ? 5 : 7,
         ),
         decoration: BoxDecoration(
-          color: AppTheme.softBlueSurface,
+          color: AppTheme.lightGreen,
           borderRadius: BorderRadius.circular(10),
         ),
         child: Text(
           label,
           style: TextStyle(
-            color: AppTheme.primaryBlue,
+            color: AppTheme.primaryGreen,
             fontWeight: FontWeight.bold,
             fontSize: compact ? 12 : 13,
           ),
@@ -176,10 +177,10 @@ class ConsultationFeePill extends StatelessWidget {
           vertical: compact ? 5 : 7,
         ),
         decoration: BoxDecoration(
-          color: AppTheme.primaryBlue.withValues(alpha: 0.08),
+          color: AppTheme.lightGreen.withValues(alpha: 0.7),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: AppTheme.primaryBlue.withValues(alpha: 0.3),
+            color: AppTheme.primaryGreen.withValues(alpha: 0.35),
           ),
         ),
         child: Row(
@@ -188,13 +189,13 @@ class ConsultationFeePill extends StatelessWidget {
             Icon(
               Icons.phone_outlined,
               size: compact ? 13 : 15,
-              color: AppTheme.primaryBlue,
+              color: AppTheme.primaryGreen,
             ),
             const SizedBox(width: 5),
             Text(
               'Contact Clinic',
               style: TextStyle(
-                color: AppTheme.primaryBlue,
+                color: AppTheme.primaryGreen,
                 fontWeight: FontWeight.w600,
                 fontSize: compact ? 12 : 13,
               ),
@@ -206,11 +207,9 @@ class ConsultationFeePill extends StatelessWidget {
   }
 }
 
-/// Reusable avatar widget displaying device-local image bytes, optional
-/// HTTPS photo URL, or initials fallback.
+/// Reusable avatar widget displaying device-local image bytes or initials.
 class UserAvatar extends StatefulWidget {
   final String initials;
-  final String imageUrl;
   final Uint8List? localBytes;
   final String? localUid;
   final ProfileImageService? imageService;
@@ -222,13 +221,12 @@ class UserAvatar extends StatefulWidget {
   const UserAvatar({
     super.key,
     required this.initials,
-    this.imageUrl = '',
     this.localBytes,
     this.localUid,
     this.imageService,
     this.radius = 28,
-    this.backgroundColor = AppTheme.softBlueSurface,
-    this.foregroundColor = AppTheme.primaryBlue,
+    this.backgroundColor = AppTheme.lightGreen,
+    this.foregroundColor = AppTheme.primaryGreen,
     this.fontSize = 16,
   });
 
@@ -240,11 +238,6 @@ class _UserAvatarState extends State<UserAvatar> {
   late final ProfileImageService _imageService =
       widget.imageService ?? ProfileImageService();
   Uint8List? _loadedLocalBytes;
-
-  bool get _hasValidUrl {
-    final trimmed = widget.imageUrl.trim();
-    return trimmed.startsWith('https://') || trimmed.startsWith('http://');
-  }
 
   @override
   void initState() {
@@ -305,7 +298,7 @@ class _UserAvatarState extends State<UserAvatar> {
     final bytes = widget.localBytes ?? _loadedLocalBytes;
     final ImageProvider? foreground = (bytes != null && bytes.isNotEmpty)
         ? MemoryImage(bytes)
-        : (_hasValidUrl ? NetworkImage(widget.imageUrl.trim()) : null);
+        : null;
 
     return CircleAvatar(
       radius: widget.radius,
@@ -351,7 +344,7 @@ class DoctorCard extends StatelessWidget {
         children: [
           UserAvatar(
             initials: doctor.initials,
-            imageUrl: doctor.profileImageUrl,
+            localUid: doctor.id,
             radius: 28,
           ),
           const SizedBox(width: 14),
@@ -383,8 +376,8 @@ class DoctorCard extends StatelessWidget {
                 Text(
                   doctor.specialty,
                   style: const TextStyle(
-                    color: AppTheme.primaryBlue,
-                    fontWeight: FontWeight.w500,
+                    color: AppTheme.primaryGreen,
+                    fontWeight: FontWeight.w600,
                     fontSize: 13,
                   ),
                 ),
@@ -453,15 +446,18 @@ class DoctorCard extends StatelessWidget {
       ),
     );
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 13),
-      child: onTap != null
-          ? InkWell(
-              onTap: onTap,
-              borderRadius: BorderRadius.circular(18),
-              child: content,
-            )
-          : content,
+    return AnimatedScaleTap(
+      onTap: onTap,
+      child: Card(
+        margin: const EdgeInsets.only(bottom: 13),
+        child: onTap != null
+            ? InkWell(
+                onTap: onTap,
+                borderRadius: BorderRadius.circular(20),
+                child: content,
+              )
+            : content,
+      ),
     );
   }
 }
@@ -483,34 +479,40 @@ class ProfileOptionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: ListTile(
-        leading: Container(
-          padding: const EdgeInsets.all(9),
-          decoration: BoxDecoration(
-            color: AppTheme.softBlueSurface,
-            borderRadius: BorderRadius.circular(12),
+    return AnimatedScaleTap(
+      onTap: onTap,
+      child: Card(
+        margin: const EdgeInsets.only(bottom: 10),
+        child: ListTile(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
           ),
-          child: Icon(icon, color: AppTheme.primaryBlue, size: 21),
-        ),
-        title: Text(
-          title,
-          style: const TextStyle(
-            fontWeight: FontWeight.w600,
-            color: AppTheme.darkText,
+          leading: Container(
+            padding: const EdgeInsets.all(9),
+            decoration: BoxDecoration(
+              color: AppTheme.lightGreen,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, color: AppTheme.primaryGreen, size: 21),
           ),
+          title: Text(
+            title,
+            style: const TextStyle(
+              fontWeight: FontWeight.w600,
+              color: AppTheme.darkText,
+            ),
+          ),
+          subtitle: Text(
+            subtitle,
+            style: const TextStyle(fontSize: 12, color: AppTheme.mutedText),
+          ),
+          trailing: const Icon(
+            Icons.chevron_right_rounded,
+            size: 20,
+            color: AppTheme.mutedText,
+          ),
+          onTap: onTap,
         ),
-        subtitle: Text(
-          subtitle,
-          style: const TextStyle(fontSize: 12, color: AppTheme.mutedText),
-        ),
-        trailing: const Icon(
-          Icons.chevron_right_rounded,
-          size: 20,
-          color: AppTheme.mutedText,
-        ),
-        onTap: onTap,
       ),
     );
   }
@@ -590,7 +592,7 @@ class EmptyStateCard extends StatelessWidget {
             Icon(
               icon,
               size: 54,
-              color: AppTheme.primaryBlue.withValues(alpha: 0.7),
+              color: AppTheme.primaryGreen.withValues(alpha: 0.72),
             ),
             const SizedBox(height: 14),
             Text(
@@ -640,7 +642,7 @@ class InfoRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 18, color: AppTheme.primaryBlue),
+          Icon(icon, size: 18, color: AppTheme.primaryGreen),
           const SizedBox(width: 10),
           SizedBox(
             width: 105,

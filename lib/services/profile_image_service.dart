@@ -135,9 +135,9 @@ class ProfileImageService {
           uiSettings: [
             AndroidUiSettings(
               toolbarTitle: 'Crop Profile Photo',
-              toolbarColor: AppTheme.primaryBlue,
+              toolbarColor: AppTheme.primaryGreen,
               toolbarWidgetColor: Colors.white,
-              activeControlsWidgetColor: AppTheme.primaryBlue,
+              activeControlsWidgetColor: AppTheme.primaryGreen,
               cropStyle: CropStyle.circle,
               lockAspectRatio: true,
               hideBottomControls: false,
@@ -171,6 +171,9 @@ class ProfileImageService {
         if (e.code == 'canceled' || e.code == 'cancelled') {
           return null;
         }
+        throw ProfileImageException(
+          'Could not crop selected image: ${e.message ?? e.code}',
+        );
       }
     }
 
@@ -288,9 +291,6 @@ class ProfileImageService {
         code.contains('denied') ||
         code.contains('permission')) {
       return 'Gallery permission was denied. Please enable Photos access in device settings.';
-    }
-    if (kIsWeb && source == ImageSource.camera) {
-      return 'Camera capture is unavailable in this browser. Please choose a photo from gallery.';
     }
     return e.message ?? 'Could not access ${source.name}.';
   }

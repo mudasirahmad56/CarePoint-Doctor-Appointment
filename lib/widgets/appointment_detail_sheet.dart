@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/appointment.dart';
+import '../services/firestore_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../utils/phone_launcher.dart';
+import 'carepoint_animations.dart';
 import 'carepoint_widgets.dart';
 
 /// Shared modal bottom sheet displaying complete appointment information and role actions.
@@ -17,6 +19,7 @@ class AppointmentDetailSheet extends StatelessWidget {
   final VoidCallback? onAccept;
   final VoidCallback? onReject;
   final VoidCallback? onMarkCompleted;
+  final VoidCallback? onRecordPayment;
   final VoidCallback? onViewPrescription;
   final VoidCallback? onEditPrescription;
   final VoidCallback? onWriteReview;
@@ -31,6 +34,7 @@ class AppointmentDetailSheet extends StatelessWidget {
     this.onAccept,
     this.onReject,
     this.onMarkCompleted,
+    this.onRecordPayment,
     this.onViewPrescription,
     this.onEditPrescription,
     this.onWriteReview,
@@ -46,6 +50,7 @@ class AppointmentDetailSheet extends StatelessWidget {
     VoidCallback? onAccept,
     VoidCallback? onReject,
     VoidCallback? onMarkCompleted,
+    VoidCallback? onRecordPayment,
     VoidCallback? onViewPrescription,
     VoidCallback? onEditPrescription,
     VoidCallback? onWriteReview,
@@ -55,7 +60,7 @@ class AppointmentDetailSheet extends StatelessWidget {
       isScrollControlled: true,
       backgroundColor: AppTheme.surfaceColor,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
       ),
       builder: (_) => AppointmentDetailSheet(
         appointment: appointment,
@@ -66,6 +71,7 @@ class AppointmentDetailSheet extends StatelessWidget {
         onAccept: onAccept,
         onReject: onReject,
         onMarkCompleted: onMarkCompleted,
+        onRecordPayment: onRecordPayment,
         onViewPrescription: onViewPrescription,
         onEditPrescription: onEditPrescription,
         onWriteReview: onWriteReview,
@@ -152,7 +158,7 @@ class AppointmentDetailSheet extends StatelessWidget {
                           icon: const Icon(
                             Icons.call,
                             size: 19,
-                            color: AppTheme.primaryBlue,
+                            color: AppTheme.primaryGreen,
                           ),
                           onPressed: () => ContactDialer.callClinic(
                             context,
@@ -238,10 +244,16 @@ class AppointmentDetailSheet extends StatelessWidget {
               InfoRow(
                 icon: Icons.receipt_long_outlined,
                 label: 'Payment',
-                value: appointment.paymentStatus == 'paid'
-                    ? 'Paid online'
-                    : 'Pay at clinic (Online payments not configured)',
+                value: appointment.isPaid
+                    ? 'Paid${appointment.paymentMethod.isNotEmpty ? ' (${appointment.paymentMethod})' : ''}${appointment.paidAmount.isNotEmpty ? ' • ${FeeHelper.formatFee(appointment.paidAmount)}' : ''}'
+                    : 'Pay at clinic (Desk / Doctor verified)',
               ),
+              if (appointment.paymentReference.isNotEmpty)
+                InfoRow(
+                  icon: Icons.tag_rounded,
+                  label: 'Payment Ref',
+                  value: appointment.paymentReference,
+                ),
               if (appointment.rescheduledFrom.isNotEmpty)
                 InfoRow(
                   icon: Icons.update,
@@ -289,6 +301,21 @@ class AppointmentDetailSheet extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 6),
+              if (onRecordPayment != null && !appointment.isPaid) ...[
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: FilledButton.icon(
+                    onPressed: () {
+                      Navigator.pop(context);
+                      onRecordPayment!();
+                    },
+                    icon: const Icon(Icons.payments_outlined),
+                    label: const Text('Record Clinic Payment'),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
               if (onMarkCompleted != null) ...[
                 SizedBox(
                   width: double.infinity,
@@ -429,6 +456,183 @@ class AppointmentDetailSheet extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Modal dialog enabling the assigned doctor or admin to record a verified
+/// clinic fee settlement on an accepted or completed appointment.
+class RecordPaymentDialog extends StatefulWidget {
+  final AppointmentRecord appointment;
+  final FirestoreService firestoreService;
+  final bool isAdminOverride;
+
+  const RecordPaymentDialog({
+    super.key,
+    required this.appointment,
+    required this.firestoreService,
+    this.isAdminOverride = false,
+  });
+
+  static Future<void> show(
+    BuildContext context, {
+    required AppointmentRecord appointment,
+    required FirestoreService firestoreService,
+    bool isAdminOverride = false,
+  }) {
+    return showCarePointDialog<void>(
+      context: context,
+      builder: (_) => RecordPaymentDialog(
+        appointment: appointment,
+        firestoreService: firestoreService,
+        isAdminOverride: isAdminOverride,
+      ),
+    );
+  }
+
+  @override
+  State<RecordPaymentDialog> createState() => _RecordPaymentDialogState();
+}
+
+class _RecordPaymentDialogState extends State<RecordPaymentDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _amountController;
+  final _referenceController = TextEditingController();
+  String _method = 'Cash at Clinic';
+  bool _saving = false;
+
+  static const _methods = [
+    'Cash at Clinic',
+    'Clinic POS Card',
+    'Bank Transfer / IBFT',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _amountController = TextEditingController(
+      text: FeeHelper.normalizeForStorage(widget.appointment.rawFee),
+    );
+  }
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    _referenceController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _saving = true);
+    try {
+      await widget.firestoreService.recordAppointmentPayment(
+        appointment: widget.appointment,
+        paymentMethod: _method,
+        amount: _amountController.text,
+        reference: _referenceController.text,
+        isAdminOverride: widget.isAdminOverride,
+      );
+      if (!mounted) return;
+      Navigator.pop(context);
+      CarePointFeedback.showSuccess(
+        context,
+        'Clinic payment receipt recorded.',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      CarePointFeedback.showError(
+        context,
+        e.toString().replaceFirst('Exception: ', ''),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Record Clinic Payment'),
+      content: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Patient: ${widget.appointment.patientName}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.darkText,
+                ),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: _method,
+                decoration: const InputDecoration(
+                  labelText: 'Payment Method',
+                  prefixIcon: Icon(Icons.account_balance_wallet_outlined),
+                ),
+                items: _methods
+                    .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                    .toList(),
+                onChanged: _saving
+                    ? null
+                    : (val) {
+                        if (val != null) setState(() => _method = val);
+                      },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _amountController,
+                keyboardType: TextInputType.number,
+                enabled: !_saving,
+                decoration: const InputDecoration(
+                  labelText: 'Amount Paid (PKR)',
+                  prefixIcon: Icon(Icons.payments_outlined),
+                ),
+                validator: (v) {
+                  if (FeeHelper.parseNumericFee(v) == null) {
+                    return 'Enter a valid positive amount';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _referenceController,
+                enabled: !_saving,
+                decoration: const InputDecoration(
+                  labelText: 'Receipt / Transaction Ref (Optional)',
+                  hintText: 'e.g. REC-2026-104',
+                  prefixIcon: Icon(Icons.tag_rounded),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : _submit,
+          child: _saving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Text('Save Receipt'),
+        ),
+      ],
     );
   }
 }

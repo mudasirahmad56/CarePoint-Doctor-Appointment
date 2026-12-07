@@ -10,6 +10,7 @@ import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
 import '../../utils/phone_launcher.dart';
 import '../../widgets/appointment_detail_sheet.dart';
+import '../../widgets/carepoint_animations.dart';
 import '../../widgets/carepoint_widgets.dart';
 import '../shared/role_profile_screens.dart';
 
@@ -598,18 +599,26 @@ class _AdminOverviewTab extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(22),
               decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [AppTheme.primaryDarkBlue, AppTheme.primaryLightBlue],
+                gradient: LinearGradient(
+                  colors: [AppTheme.primaryNavy, AppTheme.adminPurple],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
                 ),
                 borderRadius: BorderRadius.circular(20),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(
-                    Icons.admin_panel_settings,
-                    color: Colors.white,
-                    size: 40,
+                  Row(
+                    children: const [
+                      CarePointLogoAsset(size: 48, cornerRadius: 12),
+                      Spacer(),
+                      Icon(
+                        Icons.admin_panel_settings,
+                        color: Colors.white,
+                        size: 38,
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 12),
                   const Text(

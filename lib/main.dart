@@ -8,7 +8,9 @@ import 'firebase_options.dart';
 import 'screens/admin/admin_dashboard.dart';
 import 'screens/doctor/doctor_dashboard.dart';
 import 'screens/patient/patient_main_screen.dart';
+import 'services/firestore_service.dart';
 import 'theme/app_theme.dart';
+import 'widgets/carepoint_animations.dart';
 import 'widgets/carepoint_widgets.dart';
 
 export 'models/app_notification.dart';
@@ -25,6 +27,7 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  await FirestoreService.configureOfflinePersistence();
 
   runApp(const DoctorAppointmentApp());
 }
@@ -165,11 +168,7 @@ class LoadingScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(
-      body: Center(
-        child: CircularProgressIndicator(color: AppTheme.primaryBlue),
-      ),
-    );
+    return const CarePointSplashScreen();
   }
 }
 
@@ -191,37 +190,59 @@ class AccountMessageScreen extends StatelessWidget {
           padding: const EdgeInsets.all(28),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.info_outline,
-                  color: AppTheme.primaryBlue,
-                  size: 55,
-                ),
-                const SizedBox(height: 18),
-                Text(
-                  title,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 21,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.darkText,
+            child: StaggeredFadeSlide(
+              index: 0,
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(28),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: const BoxDecoration(
+                          color: AppTheme.lightGreen,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.info_outline_rounded,
+                          color: AppTheme.primaryGreen,
+                          size: 42,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      Text(
+                        title,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.darkText,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        message,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: AppTheme.mutedText,
+                          height: 1.5,
+                        ),
+                      ),
+                      const SizedBox(height: 22),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          onPressed: () =>
+                              AuthSignOutHelper.signOutAndReset(context),
+                          icon: const Icon(Icons.logout_rounded),
+                          label: const Text('Logout'),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  message,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: AppTheme.mutedText),
-                ),
-                const SizedBox(height: 22),
-                FilledButton.icon(
-                  onPressed: () => AuthSignOutHelper.signOutAndReset(context),
-                  icon: const Icon(Icons.logout_rounded),
-                  label: const Text('Logout'),
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -245,6 +266,8 @@ class DoctorApprovalScreen extends StatelessWidget {
         ? 'Your doctor registration was not approved. Please contact the administrator for more information.'
         : 'Thank you for registering. Your professional details are being reviewed. You will be able to access your doctor dashboard after approval.';
 
+    final accent = rejected ? AppTheme.errorRed : AppTheme.warningOrange;
+
     return Scaffold(
       backgroundColor: AppTheme.backgroundColor,
       body: SafeArea(
@@ -253,49 +276,62 @@ class DoctorApprovalScreen extends StatelessWidget {
             padding: const EdgeInsets.all(28),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 440),
-              child: Column(
-                children: [
-                  Icon(
-                    rejected
-                        ? Icons.cancel_outlined
-                        : Icons.hourglass_top_rounded,
-                    size: 85,
-                    color: rejected
-                        ? AppTheme.errorRed
-                        : AppTheme.warningOrange,
-                  ),
-                  const SizedBox(height: 25),
-                  Text(
-                    title,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 25,
-                      fontWeight: FontWeight.bold,
-                      color: AppTheme.darkText,
+              child: StaggeredFadeSlide(
+                index: 0,
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(20),
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.12),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            rejected
+                                ? Icons.cancel_outlined
+                                : Icons.hourglass_top_rounded,
+                            size: 62,
+                            color: accent,
+                          ),
+                        ),
+                        const SizedBox(height: 22),
+                        Text(
+                          title,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.darkText,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          message,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 14.5,
+                            height: 1.55,
+                            color: AppTheme.mutedText,
+                          ),
+                        ),
+                        const SizedBox(height: 28),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 50,
+                          child: OutlinedButton.icon(
+                            onPressed: () =>
+                                AuthSignOutHelper.confirmAndSignOut(context),
+                            icon: const Icon(Icons.logout_rounded),
+                            label: const Text('Logout'),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  Text(
-                    message,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      height: 1.6,
-                      color: AppTheme.mutedText,
-                    ),
-                  ),
-                  const SizedBox(height: 30),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: OutlinedButton.icon(
-                      onPressed: () =>
-                          AuthSignOutHelper.confirmAndSignOut(context),
-                      icon: const Icon(Icons.logout_rounded),
-                      label: const Text('Logout'),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ),

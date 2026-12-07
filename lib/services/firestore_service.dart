@@ -16,6 +16,22 @@ class FirestoreService {
     : _firestore = firestore ?? FirebaseFirestore.instance,
       _authOverride = auth;
 
+  /// Enables Cloud Firestore offline persistence and local caching across
+  /// mobile, desktop, and Web platforms.
+  static Future<void> configureOfflinePersistence([
+    FirebaseFirestore? firestore,
+  ]) async {
+    final instance = firestore ?? FirebaseFirestore.instance;
+    try {
+      instance.settings = const Settings(
+        persistenceEnabled: true,
+        cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
+      );
+    } catch (e) {
+      debugPrint('[FirestoreCache] Offline persistence setup skipped: $e');
+    }
+  }
+
   final FirebaseFirestore _firestore;
 
   /// Optionally injected auth — only falls back to [FirebaseAuth.instance]
@@ -48,6 +64,20 @@ class FirestoreService {
 
   Stream<DocumentSnapshot<Map<String, dynamic>>> streamUserDoc(String uid) {
     return _users.doc(uid).snapshots();
+  }
+
+  /// Emits whether the user's primary document is currently served from offline
+  /// local cache or has pending unsynced writes.
+  Stream<FirestoreSyncState> streamSyncState(String uid) {
+    if (uid.trim().isEmpty) {
+      return Stream.value(const FirestoreSyncState());
+    }
+    return _users.doc(uid).snapshots(includeMetadataChanges: true).map((doc) {
+      return FirestoreSyncState(
+        isFromCache: doc.metadata.isFromCache,
+        hasPendingWrites: doc.metadata.hasPendingWrites,
+      );
+    });
   }
 
   Stream<PatientProfile> streamPatientProfile(String uid) {
@@ -90,16 +120,19 @@ class FirestoreService {
     required String uid,
     required String name,
     required String phone,
-    String gender = '',
-    String age = '',
-    String bloodGroup = '',
-    String address = '',
-    String emergencyContact = '',
-    String? profileImageUrl,
+    String? gender,
+    String? age,
+    String? bloodGroup,
+    String? address,
+    String? emergencyContact,
   }) async {
     _ensureActingUserMatches(uid);
 
     final trimmedName = name.trim();
+    if (trimmedName.isEmpty) {
+      throw Exception('Patient name cannot be empty.');
+    }
+
     final currentUser = _resolveCurrentUser();
     if (currentUser != null &&
         currentUser.uid == uid &&
@@ -112,14 +145,14 @@ class FirestoreService {
     }
 
     final payload = <String, dynamic>{
-      'name': trimmedName.isNotEmpty ? trimmedName : 'Patient',
+      'name': trimmedName,
       'phone': PhoneHelper.normalize(phone),
-      'gender': gender.trim(),
-      'age': age.trim(),
-      'bloodGroup': bloodGroup.trim(),
-      'address': address.trim(),
-      'emergencyContact': PhoneHelper.normalize(emergencyContact),
-      if (profileImageUrl != null) 'profileImageUrl': profileImageUrl.trim(),
+      if (gender != null) 'gender': gender.trim(),
+      if (age != null) 'age': age.trim(),
+      if (bloodGroup != null) 'bloodGroup': bloodGroup.trim(),
+      if (address != null) 'address': address.trim(),
+      if (emergencyContact != null)
+        'emergencyContact': PhoneHelper.normalize(emergencyContact),
       'updatedAt': FieldValue.serverTimestamp(),
     };
 
@@ -136,55 +169,6 @@ class FirestoreService {
         'createdAt': FieldValue.serverTimestamp(),
       });
     }
-  }
-
-  /// Updates [profileImageUrl] atomically for the owning user (and their
-  /// `doctors/{uid}` document when applicable).
-  Future<void> updateProfileImageUrl({
-    required String uid,
-    required String imageUrl,
-    bool isDoctor = false,
-  }) async {
-    _ensureActingUserMatches(uid);
-
-    final trimmedUrl = imageUrl.trim();
-    final currentUser = _resolveCurrentUser();
-    final userRef = _users.doc(uid);
-    final doctorRef = _doctors.doc(uid);
-
-    final userSnap = await userRef.get();
-    final doctorSnap = await doctorRef.get();
-
-    final batch = _firestore.batch();
-    if (userSnap.exists) {
-      batch.update(userRef, {
-        'profileImageUrl': trimmedUrl,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-    } else {
-      final fallbackName = currentUser?.displayName?.trim() ?? '';
-      batch.set(userRef, {
-        'name': fallbackName.isNotEmpty
-            ? fallbackName
-            : (isDoctor ? 'Doctor' : 'Patient'),
-        'email': currentUser?.email ?? '',
-        'role': isDoctor ? 'doctor' : 'patient',
-        'isActive': true,
-        'notificationsEnabled': true,
-        'profileImageUrl': trimmedUrl,
-        'createdAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-    }
-
-    if (doctorSnap.exists) {
-      batch.update(doctorRef, {
-        'profileImageUrl': trimmedUrl,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-    }
-
-    await batch.commit();
   }
 
   Future<void> updateNotificationPreference({
@@ -254,15 +238,12 @@ class FirestoreService {
     required String qualification,
     required String hospital,
     required String city,
-    String mobilePhone = '',
     required String clinicPhone,
     required String clinicAddress,
-    String emergencyContact = '',
     required String experience,
     required String fee,
     required String bio,
     String? pmdcNumber,
-    String? profileImageUrl,
     List<String>? availableDays,
     List<String>? availableTimeSlots,
     List<String>? blockedDates,
@@ -289,9 +270,7 @@ class FirestoreService {
     }
 
     final normalizedFee = FeeHelper.normalizeForStorage(fee);
-    final normalizedMobile = PhoneHelper.normalize(mobilePhone);
     final normalizedClinicPhone = PhoneHelper.normalize(clinicPhone);
-    final normalizedEmergency = PhoneHelper.normalize(emergencyContact);
 
     final doctorRef = _doctors.doc(doctorUid);
     final userRef = _users.doc(doctorUid);
@@ -308,16 +287,13 @@ class FirestoreService {
       'qualification': qualification.trim(),
       'hospital': hospital.trim(),
       'city': city.trim(),
-      'mobilePhone': normalizedMobile,
       'clinicPhone': normalizedClinicPhone,
       'clinicAddress': clinicAddress.trim(),
-      'emergencyContact': normalizedEmergency,
       'experience': experience.trim().isEmpty
           ? 'Not specified'
           : experience.trim(),
       'fee': normalizedFee,
       'bio': bio.trim(),
-      if (profileImageUrl != null) 'profileImageUrl': profileImageUrl.trim(),
       // Only write pmdcNumber if it isn't already set (rules freeze existing pmdcNumber).
       if (existingPmdc.isEmpty &&
           pmdcNumber != null &&
@@ -336,9 +312,6 @@ class FirestoreService {
 
     final userPayload = <String, dynamic>{
       'name': trimmedName,
-      'phone': normalizedMobile,
-      'emergencyContact': normalizedEmergency,
-      if (profileImageUrl != null) 'profileImageUrl': profileImageUrl.trim(),
       'updatedAt': FieldValue.serverTimestamp(),
     };
 
@@ -562,7 +535,6 @@ class FirestoreService {
 
       transaction.set(slotRef, {
         'doctorId': liveDoctor.id,
-        'patientId': user.uid,
         'appointmentId': appointmentRef.id,
         'dateKey': dateKey,
         'appointmentTime': timeSlot,
@@ -687,7 +659,6 @@ class FirestoreService {
 
       transaction.set(newSlotRef, {
         'doctorId': appointment.doctorId,
-        'patientId': user.uid,
         'appointmentId': appointment.id,
         'dateKey': newDateKey,
         'appointmentTime': newTimeSlot,
@@ -817,6 +788,73 @@ class FirestoreService {
     );
   }
 
+  /// Records a clinic consultation fee payment on an accepted or completed
+  /// appointment (doctor or admin action — never forged client-side on booking).
+  Future<void> recordAppointmentPayment({
+    required AppointmentRecord appointment,
+    required String paymentMethod,
+    required String amount,
+    String reference = '',
+    bool isAdminOverride = false,
+  }) async {
+    final user = _auth.currentUser;
+    if (user == null) throw Exception('Not authenticated.');
+    if (!isAdminOverride && appointment.doctorId != user.uid) {
+      throw Exception(
+        'Only the assigned doctor or administrator can record clinic payments.',
+      );
+    }
+
+    final normalizedAmount = FeeHelper.normalizeForStorage(amount);
+    if (normalizedAmount.isEmpty) {
+      throw Exception('Please enter a valid positive payment amount.');
+    }
+
+    final method = paymentMethod.trim().isEmpty
+        ? 'Cash at Clinic'
+        : paymentMethod.trim();
+    final refText = reference.trim();
+    final collector = user.displayName?.trim().isNotEmpty == true
+        ? user.displayName!.trim()
+        : (user.email ?? user.uid);
+
+    final apptRef = _appointments.doc(appointment.id);
+    await _firestore.runTransaction((transaction) async {
+      final snap = await transaction.get(apptRef);
+      if (!snap.exists) throw Exception('Appointment not found.');
+      final data = snap.data() ?? const {};
+      final status = data['status']?.toString().toLowerCase() ?? '';
+      if (status != 'accepted' && status != 'completed') {
+        throw Exception(
+          'Payments can only be recorded for accepted or completed appointments.',
+        );
+      }
+      if (!isAdminOverride && data['doctorId'] != user.uid) {
+        throw Exception('Unauthorized payment update.');
+      }
+
+      transaction.update(apptRef, {
+        'paymentStatus': 'paid',
+        'paymentMethod': method,
+        if (refText.isNotEmpty) 'paymentReference': refText,
+        'paidAmount': normalizedAmount,
+        'collectedBy': collector,
+        'paidAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    });
+
+    await _createNotification(
+      recipientId: appointment.patientId,
+      senderId: user.uid,
+      title: 'Payment Receipt Recorded',
+      body:
+          '${FeeHelper.formatFee(normalizedAmount)} ($method) recorded for your visit with ${appointment.doctorName} on ${ScheduleHelper.formatReadableDate(appointment.appointmentDate)}.',
+      type: 'payment_recorded',
+      appointmentId: appointment.id,
+    );
+  }
+
   /// Patient cancels their pending or upcoming accepted appointment and frees the slot.
   Future<void> cancelAppointmentByPatient({
     required AppointmentRecord appointment,
@@ -879,6 +917,12 @@ class FirestoreService {
   }
 
   Stream<List<Prescription>> streamPatientPrescriptions(String patientId) {
+    final currentUser = _resolveCurrentUser();
+    if (currentUser == null || currentUser.uid != patientId) {
+      return Stream.error(
+        Exception('You can only view prescriptions belonging to your account.'),
+      );
+    }
     return _prescriptions
         .where('patientId', isEqualTo: patientId)
         .snapshots()
@@ -1034,7 +1078,6 @@ class FirestoreService {
       transaction.update(doctorRef, {
         'ratingCount': newCount,
         'averageRating': double.parse(newAvg.toStringAsFixed(2)),
-        'rating': newAvg.toStringAsFixed(1),
         'lastReviewId': appointment.id,
         'updatedAt': FieldValue.serverTimestamp(),
       });
@@ -1272,6 +1315,17 @@ class FirestoreService {
       appointmentId: appointment.id,
     );
   }
+}
+
+/// Lightweight snapshot metadata summary for offline cache / sync UI badges.
+class FirestoreSyncState {
+  final bool isFromCache;
+  final bool hasPendingWrites;
+
+  const FirestoreSyncState({
+    this.isFromCache = false,
+    this.hasPendingWrites = false,
+  });
 }
 
 /// Non-sensitive diagnostic summary returned by [FirestoreService.checkTrustedAdmin].

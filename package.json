@@ -1,0 +1,14 @@
+{
+  "private": true,
+  "scripts": {
+    "test:firestore-rules": "firebase emulators:exec --only firestore --project demo-carepoint-rules \"node --test test/firestore.rules.test.mjs\""
+  },
+  "overrides": {
+    "@grpc/grpc-js": "^1.14.7"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase": "^13.4.0",
+    "firebase-admin": "^14.5.1"
+  }
+}

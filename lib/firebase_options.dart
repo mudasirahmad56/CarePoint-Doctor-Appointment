@@ -46,7 +46,6 @@ class DefaultFirebaseOptions {
     messagingSenderId: '299855955560',
     projectId: 'doctor-appointment-app-c73bb',
     authDomain: 'doctor-appointment-app-c73bb.firebaseapp.com',
-    storageBucket: 'doctor-appointment-app-c73bb.firebasestorage.app',
     measurementId: 'G-C9V6EC2RVS',
   );
 
@@ -55,7 +54,6 @@ class DefaultFirebaseOptions {
     appId: '1:299855955560:android:b8411a35fe223386c01ddd',
     messagingSenderId: '299855955560',
     projectId: 'doctor-appointment-app-c73bb',
-    storageBucket: 'doctor-appointment-app-c73bb.firebasestorage.app',
   );
 
   static const FirebaseOptions ios = FirebaseOptions(
@@ -63,7 +61,6 @@ class DefaultFirebaseOptions {
     appId: '1:299855955560:ios:6a8b5f35606e9d13c01ddd',
     messagingSenderId: '299855955560',
     projectId: 'doctor-appointment-app-c73bb',
-    storageBucket: 'doctor-appointment-app-c73bb.firebasestorage.app',
     iosBundleId: 'com.example.doctorAppointmentApp',
   );
 
@@ -72,7 +69,6 @@ class DefaultFirebaseOptions {
     appId: '1:299855955560:ios:6a8b5f35606e9d13c01ddd',
     messagingSenderId: '299855955560',
     projectId: 'doctor-appointment-app-c73bb',
-    storageBucket: 'doctor-appointment-app-c73bb.firebasestorage.app',
     iosBundleId: 'com.example.doctorAppointmentApp',
   );
 
@@ -82,7 +78,6 @@ class DefaultFirebaseOptions {
     messagingSenderId: '299855955560',
     projectId: 'doctor-appointment-app-c73bb',
     authDomain: 'doctor-appointment-app-c73bb.firebaseapp.com',
-    storageBucket: 'doctor-appointment-app-c73bb.firebasestorage.app',
     measurementId: 'G-T5T15XR2K9',
   );
 }

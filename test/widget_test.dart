@@ -13,8 +13,10 @@ import 'package:doctor_appointment_app/models/review.dart';
 import 'package:doctor_appointment_app/screens/patient/doctor_details_screen.dart';
 import 'package:doctor_appointment_app/screens/patient/patient_main_screen.dart';
 import 'package:doctor_appointment_app/screens/patient/patient_profile_edit_screen.dart';
+import 'package:doctor_appointment_app/screens/shared/prescription_screens.dart';
 import 'package:doctor_appointment_app/screens/shared/role_profile_screens.dart';
 import 'package:doctor_appointment_app/services/firestore_service.dart';
+import 'package:doctor_appointment_app/services/doctor_personal_info_service.dart';
 import 'package:doctor_appointment_app/services/profile_image_service.dart';
 import 'package:doctor_appointment_app/theme/app_theme.dart';
 import 'package:doctor_appointment_app/utils/formatters.dart';
@@ -212,6 +214,7 @@ void main() {
       expect(doctor.hasClinicPhone, isTrue);
       expect(doctor.ratingCount, 4);
       expect(doctor.averageRating, 4.75);
+      expect(doctor.rating, '4.8');
       // 2026-12-04 is a Friday, but blocked via blockedDates.
       expect(doctor.isDateBlocked(DateTime(2026, 12, 4)), isTrue);
       expect(doctor.isAvailableOnDay(DateTime(2026, 12, 4)), isFalse);
@@ -773,8 +776,8 @@ void main() {
           ),
         );
 
-        // Settle HomeTab first so MainScreen consumes initial stream events.
-        await tester.pumpAndSettle();
+        // HomeTab has a continuous pulse; pump its one-shot entrance instead.
+        await tester.pump(const Duration(milliseconds: 500));
         expect(find.text('Welcome back, Ayesha Khan'), findsOneWidget);
 
         // Tap Profile destination in bottom NavigationBar.
@@ -848,6 +851,186 @@ void main() {
     });
   });
 
+  group('Prescription access', () {
+    test(
+      'patient prescription stream is scoped to the authenticated UID',
+      () async {
+        final fakeFirestore = FakeFirebaseFirestore();
+        await fakeFirestore
+            .collection('prescriptions')
+            .doc('appt_patient_1')
+            .set({
+              'appointmentId': 'appt_patient_1',
+              'patientId': 'patient_uid_1',
+              'doctorId': 'doctor_uid_1',
+              'diagnosis': 'Migraine',
+              'medications': const [],
+            });
+        await fakeFirestore
+            .collection('prescriptions')
+            .doc('appt_patient_2')
+            .set({
+              'appointmentId': 'appt_patient_2',
+              'patientId': 'patient_uid_2',
+              'doctorId': 'doctor_uid_1',
+              'diagnosis': 'Allergy',
+              'medications': const [],
+            });
+
+        final service = FirestoreService(
+          firestore: fakeFirestore,
+          auth: _FakeFirebaseAuth(_FakeAuthUser(uid: 'patient_uid_1')),
+        );
+
+        final prescriptions = await service
+            .streamPatientPrescriptions('patient_uid_1')
+            .first;
+        expect(prescriptions, hasLength(1));
+        expect(prescriptions.single.patientId, 'patient_uid_1');
+        expect(prescriptions.single.doctorId, 'doctor_uid_1');
+        await expectLater(
+          service.streamPatientPrescriptions('patient_uid_2').first,
+          throwsA(isA<Exception>()),
+        );
+      },
+    );
+
+    testWidgets(
+      'prescription access errors are not displayed as an empty list',
+      (tester) async {
+        final service = FirestoreService(
+          firestore: FakeFirebaseFirestore(),
+          auth: _FakeFirebaseAuth(_FakeAuthUser(uid: 'patient_uid_1')),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: PatientPrescriptionsScreen(
+              patientId: 'patient_uid_2',
+              firestoreService: service,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Unable to load prescriptions'), findsOneWidget);
+        expect(find.text('No prescriptions yet'), findsNothing);
+      },
+    );
+
+    test('doctor profile updates keep private legacy fields out of Firestore writes', () async {
+      final fakeFirestore = FakeFirebaseFirestore();
+      await fakeFirestore.collection('users').doc('doctor_uid_1').set({
+        'name': 'Doctor',
+        'email': 'doctor@example.com',
+        'role': 'doctor',
+        'phone': 'legacy-mobile',
+        'emergencyContact': 'legacy-emergency',
+      });
+      await fakeFirestore.collection('doctors').doc('doctor_uid_1').set({
+        'name': 'Doctor',
+        'email': 'doctor@example.com',
+        'specialty': 'General',
+        'qualification': 'MBBS',
+        'pmdcNumber': 'PMDC-1',
+        'hospital': 'Care Clinic',
+        'city': 'Lahore',
+        'verificationStatus': 'approved',
+        'mobilePhone': 'legacy-mobile',
+        'emergencyContact': 'legacy-emergency',
+      });
+      final service = FirestoreService(
+        firestore: fakeFirestore,
+        auth: _FakeFirebaseAuth(_FakeAuthUser(uid: 'doctor_uid_1')),
+      );
+
+      await service.updateDoctorProfile(
+        doctorUid: 'doctor_uid_1',
+        name: 'Updated Doctor',
+        specialty: 'General',
+        qualification: 'MBBS',
+        hospital: 'Care Clinic',
+        city: 'Lahore',
+        clinicPhone: '03001234567',
+        clinicAddress: 'Main Road',
+        experience: '8 years',
+        fee: '2000',
+        bio: 'Profile',
+      );
+
+      final doctor =
+          (await fakeFirestore.collection('doctors').doc('doctor_uid_1').get())
+              .data()!;
+      final user =
+          (await fakeFirestore.collection('users').doc('doctor_uid_1').get())
+              .data()!;
+      expect(doctor['mobilePhone'], 'legacy-mobile');
+      expect(doctor['emergencyContact'], 'legacy-emergency');
+      expect(user['phone'], 'legacy-mobile');
+      expect(user['emergencyContact'], 'legacy-emergency');
+      expect(doctor['clinicPhone'], '03001234567');
+      expect(doctor['clinicAddress'], 'Main Road');
+    });
+  });
+
+  group('Doctor personal information storage', () {
+    test(
+      'legacy contact values migrate once into UID-scoped local storage',
+      () async {
+        final auth = _FakeFirebaseAuth(_FakeAuthUser(uid: 'doctor_uid_legacy'));
+        final firstService = DoctorPersonalInfoService(auth: auth);
+        final imported = await firstService.load(
+          uid: 'doctor_uid_legacy',
+          fallbackMobilePhone: 'legacy-mobile',
+          fallbackEmergencyContact: 'legacy-emergency',
+        );
+        expect(imported.mobilePhone, 'legacy-mobile');
+        expect(imported.emergencyContact, 'legacy-emergency');
+
+        final afterRestart = await DoctorPersonalInfoService(auth: auth).load(
+          uid: 'doctor_uid_legacy',
+          fallbackMobilePhone: 'stale-cloud-mobile',
+          fallbackEmergencyContact: 'stale-cloud-emergency',
+        );
+        expect(afterRestart.mobilePhone, 'legacy-mobile');
+        expect(afterRestart.emergencyContact, 'legacy-emergency');
+      },
+    );
+
+    test(
+      'values persist across service instances and remain UID-isolated',
+      () async {
+        final firstAuth = _FakeFirebaseAuth(_FakeAuthUser(uid: 'doctor_uid_1'));
+        final firstService = DoctorPersonalInfoService(auth: firstAuth);
+        await firstService.save(
+          uid: 'doctor_uid_1',
+          mobilePhone: '+92 300 1234567',
+          emergencyContact: '+92 300 7654321',
+        );
+
+        final restartedService = DoctorPersonalInfoService(auth: firstAuth);
+        final restored = await restartedService.load(uid: 'doctor_uid_1');
+        expect(restored.mobilePhone, '+92 300 1234567');
+        expect(restored.emergencyContact, '+92 300 7654321');
+
+        final secondService = DoctorPersonalInfoService(
+          auth: _FakeFirebaseAuth(_FakeAuthUser(uid: 'doctor_uid_2')),
+        );
+        final secondDoctorInfo = await secondService.load(uid: 'doctor_uid_2');
+        expect(secondDoctorInfo.mobilePhone, isEmpty);
+        expect(secondDoctorInfo.emergencyContact, isEmpty);
+
+        await restartedService.save(
+          uid: 'doctor_uid_1',
+          mobilePhone: '+92 300 0000000',
+          emergencyContact: '',
+        );
+        final replaced = await firstService.load(uid: 'doctor_uid_1');
+        expect(replaced.mobilePhone, '+92 300 0000000');
+        expect(replaced.emergencyContact, isEmpty);
+      },
+    );
+  });
+
   group('Local profile image storage & persistence', () {
     test('PlatformLocalImageStore saves, persists across restarts, replaces, handles missing files, and deletes', () async {
       final tempDir = await Directory.systemTemp.createTemp(
@@ -914,7 +1097,7 @@ void main() {
     });
 
     testWidgets(
-      'ProfilePhotoAvatar displays initials fallback, previews/saves locally without cloud claims, and supports Remove Photo',
+      'ProfilePhotoAvatar shows initials, saves locally, and supports Remove Photo',
       (tester) async {
         final localMemory = <String, Uint8List>{};
         final fakeAuth = _FakeFirebaseAuth(_FakeAuthUser(uid: 'doc_1'));
@@ -968,10 +1151,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(lastLocalFlag, isTrue);
-        expect(
-          find.text('Profile picture saved locally on this device.'),
-          findsOneWidget,
-        );
+        expect(find.text('Saved on this device.'), findsOneWidget);
         expect(localMemory['doc_1'], _samplePngBytes);
 
         ScaffoldMessenger.of(tester.element(find.byType(ProfilePhotoAvatar)))
@@ -1045,7 +1225,7 @@ void main() {
           'email': 'ayesha@example.com',
           'phone': '+923001112233',
           'role': 'patient',
-          'profileImageUrl': 'https://storage.example.com/p1.jpg',
+          'profileImageUrl': 'https://legacy.example/p1.jpg',
         });
 
         final fakeAuth = _FakeFirebaseAuth(_FakeAuthUser(uid: 'p1'));
@@ -1053,7 +1233,6 @@ void main() {
           firestore: fakeFirestore,
           auth: fakeAuth,
         );
-
         await tester.pumpWidget(
           MaterialApp(
             theme: AppTheme.lightTheme(),
@@ -1063,7 +1242,6 @@ void main() {
                 name: 'Ayesha Khan',
                 email: 'ayesha@example.com',
                 phone: '+923001112233',
-                profileImageUrl: 'https://storage.example.com/p1.jpg',
               ),
               firestoreService: service,
             ),
@@ -1091,10 +1269,7 @@ void main() {
 
         final doc = await fakeFirestore.collection('users').doc('p1').get();
         expect(doc.data()?['name'], 'Ayesha Ali');
-        expect(
-          doc.data()?['profileImageUrl'],
-          'https://storage.example.com/p1.jpg',
-        );
+        expect(doc.data()?['profileImageUrl'], 'https://legacy.example/p1.jpg');
       },
     );
 
@@ -1107,7 +1282,7 @@ void main() {
           'email': 'sarah@example.com',
           'phone': '+923001111111',
           'role': 'doctor',
-          'profileImageUrl': 'https://storage.example.com/doc_1.jpg',
+          'profileImageUrl': 'https://legacy.example/doc_1.jpg',
         });
         await fakeFirestore.collection('doctors').doc('doc_1').set({
           'name': 'Dr. Sarah Ahmed',
@@ -1123,7 +1298,7 @@ void main() {
           'experience': '8 years',
           'fee': '2000',
           'verificationStatus': 'approved',
-          'profileImageUrl': 'https://storage.example.com/doc_1.jpg',
+          'profileImageUrl': 'https://legacy.example/doc_1.jpg',
         });
 
         final fakeAuth = _FakeFirebaseAuth(_FakeAuthUser(uid: 'doc_1'));
@@ -1131,6 +1306,7 @@ void main() {
           firestore: fakeFirestore,
           auth: fakeAuth,
         );
+        final personalInfoService = DoctorPersonalInfoService(auth: fakeAuth);
 
         final docSnap = await fakeFirestore
             .collection('doctors')
@@ -1148,9 +1324,11 @@ void main() {
             home: DoctorProfileEditScreen(
               doctor: existingDoctor,
               firestoreService: service,
+              personalInfoService: personalInfoService,
             ),
           ),
         );
+        await tester.pumpAndSettle();
 
         // No manual Photo URL field; existing values loaded cleanly.
         expect(find.textContaining('Photo URL'), findsNothing);
@@ -1203,18 +1381,21 @@ void main() {
             .doc('doc_1')
             .get();
 
-        expect(updatedDoctor.data()?['mobilePhone'], '+923012223344');
+        expect(updatedDoctor.data()?['mobilePhone'], '+923001111111');
         expect(updatedDoctor.data()?['clinicPhone'], '+924235559999');
-        expect(updatedDoctor.data()?['emergencyContact'], '+923217776655');
+        expect(updatedDoctor.data()?['emergencyContact'], '+923009998887');
         expect(updatedDoctor.data()?['fee'], '2500');
         expect(updatedDoctor.data()?['pmdcNumber'], 'PMDC-12345');
         expect(updatedDoctor.data()?['verificationStatus'], 'approved');
         expect(
           updatedDoctor.data()?['profileImageUrl'],
-          'https://storage.example.com/doc_1.jpg',
+          'https://legacy.example/doc_1.jpg',
         );
-        expect(updatedUser.data()?['phone'], '+923012223344');
-        expect(updatedUser.data()?['emergencyContact'], '+923217776655');
+        expect(updatedUser.data()?['phone'], '+923001111111');
+        expect(updatedUser.data()?['emergencyContact'], isNull);
+        final localInfo = await personalInfoService.load(uid: 'doc_1');
+        expect(localInfo.mobilePhone, '+92 301-2223344');
+        expect(localInfo.emergencyContact, '+92 321-7776655');
       },
     );
 
@@ -1283,35 +1464,96 @@ void main() {
       },
     );
 
-    test('Admin profile updates persist to Firestore without requiring Firebase Storage', () async {
-      final fakeFirestore = FakeFirebaseFirestore();
-      await fakeFirestore.collection('users').doc('admin_1').set({
-        'name': 'Platform Admin',
-        'email': 'admin@example.com',
-        'phone': '+923000000001',
-        'role': 'admin',
-        'isActive': true,
-      });
+    test(
+      'Admin profile updates preserve role and existing contact details',
+      () async {
+        final fakeFirestore = FakeFirebaseFirestore();
+        await fakeFirestore.collection('users').doc('admin_1').set({
+          'name': 'Platform Admin',
+          'email': 'admin@example.com',
+          'phone': '+923000000001',
+          'role': 'admin',
+          'isActive': true,
+          'gender': 'Other',
+          'age': '45',
+          'bloodGroup': 'O+',
+          'address': 'Existing admin address',
+          'emergencyContact': '+923000000099',
+        });
 
-      final fakeAuth = _FakeFirebaseAuth(_FakeAuthUser(uid: 'admin_1'));
-      final service = FirestoreService(
-        firestore: fakeFirestore,
-        auth: fakeAuth,
-      );
+        final fakeAuth = _FakeFirebaseAuth(_FakeAuthUser(uid: 'admin_1'));
+        final service = FirestoreService(
+          firestore: fakeFirestore,
+          auth: fakeAuth,
+        );
 
-      await service.updatePatientProfile(
-        uid: 'admin_1',
-        name: 'Senior CarePoint Admin',
-        phone: '+92 300-1110002',
-      );
+        await service.updatePatientProfile(
+          uid: 'admin_1',
+          name: 'Senior CarePoint Admin',
+          phone: '+92 300-1110002',
+        );
 
-      final updated = await fakeFirestore
-          .collection('users')
-          .doc('admin_1')
-          .get();
-      expect(updated.data()?['name'], 'Senior CarePoint Admin');
-      expect(updated.data()?['phone'], '+923001110002');
-      expect(updated.data()?['role'], 'admin');
-    });
+        final updated = await fakeFirestore
+            .collection('users')
+            .doc('admin_1')
+            .get();
+        expect(updated.data()?['name'], 'Senior CarePoint Admin');
+        expect(updated.data()?['phone'], '+923001110002');
+        expect(updated.data()?['role'], 'admin');
+        expect(updated.data()?['gender'], 'Other');
+        expect(updated.data()?['age'], '45');
+        expect(updated.data()?['bloodGroup'], 'O+');
+        expect(updated.data()?['address'], 'Existing admin address');
+        expect(updated.data()?['emergencyContact'], '+923000000099');
+      },
+    );
+
+    test(
+      'Partial doctor profile updates preserve omitted contact fields',
+      () async {
+        final fakeFirestore = FakeFirebaseFirestore();
+        await fakeFirestore.collection('doctors').doc('doctor_1').set({
+          'name': 'Dr. Existing',
+          'specialty': 'General Physician',
+          'qualification': 'MBBS',
+          'hospital': 'Care Clinic',
+          'city': 'Lahore',
+          'mobilePhone': '+923001112233',
+          'clinicPhone': '+924211122233',
+          'clinicAddress': 'Existing clinic address',
+          'emergencyContact': '+923009998877',
+          'experience': '8 years',
+          'fee': '2000',
+          'bio': 'Existing biography',
+          'pmdcNumber': 'PMDC-100',
+          'verificationStatus': 'approved',
+        });
+
+        final service = FirestoreService(
+          firestore: fakeFirestore,
+          auth: _FakeFirebaseAuth(_FakeAuthUser(uid: 'doctor_1')),
+        );
+        await service.updateDoctorProfile(
+          doctorUid: 'doctor_1',
+          name: 'Dr. Updated',
+          specialty: 'General Physician',
+          qualification: 'MBBS',
+          hospital: 'Care Clinic',
+          city: 'Lahore',
+          clinicPhone: '+924211122233',
+          clinicAddress: 'Existing clinic address',
+          experience: '8 years',
+          fee: '2000',
+          bio: 'Existing biography',
+        );
+
+        final updated = await fakeFirestore
+            .collection('doctors')
+            .doc('doctor_1')
+            .get();
+        expect(updated.data()?['mobilePhone'], '+923001112233');
+        expect(updated.data()?['emergencyContact'], '+923009998877');
+      },
+    );
   });
 }

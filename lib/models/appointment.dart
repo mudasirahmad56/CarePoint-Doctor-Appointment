@@ -25,6 +25,11 @@ class AppointmentRecord {
   final String cancellationReason;
   final String cancelledBy;
   final String paymentStatus;
+  final String paymentMethod;
+  final String paymentReference;
+  final String paidAmount;
+  final DateTime? paidAt;
+  final String collectedBy;
   final String slotId;
   final bool hasPrescription;
   final bool hasReview;
@@ -54,6 +59,11 @@ class AppointmentRecord {
     this.cancellationReason = '',
     this.cancelledBy = '',
     this.paymentStatus = 'unpaid',
+    this.paymentMethod = '',
+    this.paymentReference = '',
+    this.paidAmount = '',
+    this.paidAt,
+    this.collectedBy = '',
     this.slotId = '',
     this.hasPrescription = false,
     this.hasReview = false,
@@ -80,6 +90,8 @@ class AppointmentRecord {
     return apptDay.isBefore(today);
   }
 
+  bool get isPaid => paymentStatus.toLowerCase() == 'paid';
+
   /// Patients can cancel or reschedule pending or upcoming accepted appointments.
   bool get canPatientCancel => isPending || (isAccepted && !isPastDate);
 
@@ -94,9 +106,15 @@ class AppointmentRecord {
               ? '$doctorHospital, $doctorCity'
               : doctorHospital)
         : 'Clinic';
-    final paymentLabel = paymentStatus == 'paid'
-        ? 'Paid Online'
-        : 'Pay at Clinic (Online payment not configured)';
+    final paymentLabel = isPaid
+        ? 'Paid${paymentMethod.isNotEmpty ? ' ($paymentMethod)' : ''}'
+        : 'Pay at Clinic (Fee settled directly at clinic desk)';
+    final refLine = paymentReference.isNotEmpty
+        ? 'Payment Reference: $paymentReference\n'
+        : '';
+    final paidAmtLine = paidAmount.isNotEmpty
+        ? 'Amount Recorded: ${FeeHelper.formatFee(paidAmount)}\n'
+        : '';
     return 'CarePoint Appointment Receipt\n'
         '--------------------------------\n'
         'Appointment ID: $id\n'
@@ -107,7 +125,8 @@ class AppointmentRecord {
         'Date: ${ScheduleHelper.formatReadableDate(appointmentDate)}\n'
         'Time: $appointmentTime\n'
         'Consultation Fee: $formattedFee\n'
-        'Payment Status: $paymentLabel\n';
+        'Payment Status: $paymentLabel\n'
+        '$paidAmtLine$refLine';
   }
 
   /// True if the appointment is today or within the next 48 hours and active.
@@ -135,6 +154,7 @@ class AppointmentRecord {
     final date = dateRaw is Timestamp ? dateRaw.toDate() : DateTime.now();
     final createdRaw = data['createdAt'];
     final updatedRaw = data['updatedAt'];
+    final paidAtRaw = data['paidAt'];
 
     return AppointmentRecord(
       id: id,
@@ -158,6 +178,11 @@ class AppointmentRecord {
       cancellationReason: _str(data['cancellationReason']),
       cancelledBy: _str(data['cancelledBy']),
       paymentStatus: _str(data['paymentStatus'], fallback: 'unpaid'),
+      paymentMethod: _str(data['paymentMethod']),
+      paymentReference: _str(data['paymentReference']),
+      paidAmount: data['paidAmount']?.toString().trim() ?? '',
+      paidAt: paidAtRaw is Timestamp ? paidAtRaw.toDate() : null,
+      collectedBy: _str(data['collectedBy']),
       slotId: _str(data['slotId']),
       hasPrescription: data['hasPrescription'] is bool
           ? data['hasPrescription'] as bool

@@ -9,7 +9,7 @@ rules_version = '2';
 //   - email: string (required on create, <= 254 chars, immutable for owner)
 //   - role: string (required, 'patient' | 'doctor' on create, immutable for owner)
 //   - isActive: bool (optional, true on create, immutable for owner)
-//   - phone, emergencyContact: string (optional, <= 40 chars)
+//   - phone, emergencyContact: patient-only strings (optional, <= 40 chars)
 //   - gender: string (optional, <= 40 chars)
 //   - age, bloodGroup: string (optional, <= 20 chars)
 //   - address: string (optional, <= 300 chars)
@@ -25,7 +25,7 @@ rules_version = '2';
 //   - pmdcNumber: string (required on create, <= 60 chars, immutable once non-empty)
 //   - city: string (required on create, <= 100 chars)
 //   - verificationStatus: string (required, 'pending' on create, immutable for owner)
-//   - mobilePhone, clinicPhone, emergencyContact, fee: string (optional, <= 40 chars)
+//   - clinicPhone, fee: string (optional, <= 40 chars)
 //   - clinicAddress: string (optional, <= 300 chars)
 //   - experience: string (optional, <= 100 chars)
 //   - bio: string (optional, <= 2000 chars)
@@ -54,13 +54,35 @@ service cloud.firestore {
     // Never trusts a client-writable role field in users/{uid}.
     function isAdmin() {
       return isSignedIn() && (
-        request.auth.token.admin == true ||
+        (request.auth.token.keys().hasAny(['admin']) && request.auth.token.admin == true) ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
 
+    function isValidBookingDoctor(doctorId) {
+      let doctorPath = /databases/$(database)/documents/doctors/$(doctorId);
+      let doctor = get(doctorPath).data;
+      return exists(doctorPath)
+        && doctor.verificationStatus == 'approved'
+        && doctor.availableTimeSlots is list
+        && request.resource.data.appointmentTime in doctor.availableTimeSlots
+        && doctor.blockedDates is list
+        && !(request.resource.data.dateKey in doctor.blockedDates)
+        && request.resource.data.doctorName == doctor.get('name', '')
+        && request.resource.data.doctorSpecialty == doctor.get('specialty', '')
+        && request.resource.data.doctorHospital == doctor.get('hospital', '')
+        && request.resource.data.doctorCity == doctor.get('city', '')
+        && request.resource.data.clinicPhone == doctor.get('clinicPhone', '')
+        && request.resource.data.fee == doctor.get('fee', '');
+    }
+
     function isOwner(uid) {
       return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function canonicalSlotId(doctorId, dateKey, appointmentTime) {
+      return doctorId + '_' + dateKey + '_' +
+        appointmentTime.trim().upper().replace('[^A-Z0-9]+', '_');
     }
 
     function isOptionalString(data, field, maxLen) {
@@ -90,6 +112,7 @@ service cloud.firestore {
           'notificationsEnabled', 'createdAt', 'updatedAt'
         ])
         && data.role in ['patient', 'doctor']
+        && (data.role != 'doctor' || !data.keys().hasAny(['phone', 'emergencyContact']))
         && data.name is string && data.name.size() > 0 && data.name.size() <= 120
         && data.email is string && data.email.size() <= 254
         && (!('isActive' in data) || data.isActive == true)
@@ -113,6 +136,8 @@ service cloud.firestore {
           'name', 'phone', 'gender', 'age', 'bloodGroup', 'address',
           'emergencyContact', 'profileImageUrl', 'notificationsEnabled', 'updatedAt'
         ])
+        && (!('role' in prev) || prev.role != 'doctor' ||
+          !changed.hasAny(['phone', 'emergencyContact']))
         && !('role' in changed) && (!('role' in prev) || data.role == prev.role)
         && (!('isActive' in prev) || data.isActive == prev.isActive)
         && (!('email' in prev) || data.email == prev.email)
@@ -136,8 +161,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'name', 'email', 'specialty', 'qualification', 'pmdcNumber',
-          'hospital', 'city', 'mobilePhone', 'clinicPhone', 'clinicAddress',
-          'emergencyContact', 'experience', 'fee', 'bio', 'profileImageUrl',
+          'hospital', 'city', 'clinicPhone', 'clinicAddress',
+          'experience', 'fee', 'bio', 'profileImageUrl',
           'availableDays', 'availableTimeSlots', 'blockedDates',
           'startTime', 'endTime', 'breakStart', 'breakEnd',
           'slotDurationMinutes', 'verificationStatus', 'createdAt', 'updatedAt'
@@ -150,10 +175,8 @@ service cloud.firestore {
         && data.pmdcNumber is string && data.pmdcNumber.size() <= 60
         && data.hospital is string && data.hospital.size() <= 200
         && data.city is string && data.city.size() <= 100
-        && isOptionalString(data, 'mobilePhone', 40)
         && isOptionalString(data, 'clinicPhone', 40)
         && isOptionalString(data, 'clinicAddress', 300)
-        && isOptionalString(data, 'emergencyContact', 40)
         && isOptionalString(data, 'experience', 100)
         && isOptionalString(data, 'fee', 40)
         && isOptionalString(data, 'bio', 2000)
@@ -177,8 +200,8 @@ service cloud.firestore {
       let changed = data.diff(prev).affectedKeys();
       return changed.hasOnly([
           'name', 'specialty', 'qualification', 'pmdcNumber', 'hospital',
-          'city', 'mobilePhone', 'clinicPhone', 'clinicAddress',
-          'emergencyContact', 'experience', 'fee', 'bio', 'profileImageUrl',
+          'city', 'clinicPhone', 'clinicAddress',
+          'experience', 'fee', 'bio', 'profileImageUrl',
           'availableDays', 'availableTimeSlots', 'blockedDates',
           'startTime', 'endTime', 'breakStart', 'breakEnd',
           'slotDurationMinutes', 'updatedAt'
@@ -198,10 +221,8 @@ service cloud.firestore {
         && (!('pmdcNumber' in changed) || (data.pmdcNumber is string && data.pmdcNumber.size() <= 60))
         && (!('hospital' in changed) || (data.hospital is string && data.hospital.size() <= 200))
         && (!('city' in changed) || (data.city is string && data.city.size() <= 100))
-        && (!('mobilePhone' in changed) || (data.mobilePhone is string && data.mobilePhone.size() <= 40))
         && (!('clinicPhone' in changed) || (data.clinicPhone is string && data.clinicPhone.size() <= 40))
         && (!('clinicAddress' in changed) || (data.clinicAddress is string && data.clinicAddress.size() <= 300))
-        && (!('emergencyContact' in changed) || (data.emergencyContact is string && data.emergencyContact.size() <= 40))
         && (!('experience' in changed) || (data.experience is string && data.experience.size() <= 100))
         && (!('fee' in changed) || (data.fee is string && data.fee.size() <= 40))
         && (!('bio' in changed) || (data.bio is string && data.bio.size() <= 2000))
@@ -219,6 +240,73 @@ service cloud.firestore {
         && (!('breakEnd' in changed) || (data.breakEnd is string && data.breakEnd.size() <= 20))
         && (!('slotDurationMinutes' in changed) || (data.slotDurationMinutes is int && data.slotDurationMinutes > 0 && data.slotDurationMinutes <= 480))
         && (!('updatedAt' in changed) || data.updatedAt is timestamp);
+    }
+
+    function isValidPrescription(appointmentId) {
+      let data = request.resource.data;
+      let appointmentPath = /databases/$(database)/documents/appointments/$(appointmentId);
+      let doctorPath = /databases/$(database)/documents/doctors/$(request.auth.uid);
+      return data.keys().hasAll([
+          'appointmentId', 'patientId', 'patientName', 'doctorId',
+          'doctorName', 'doctorSpecialty', 'diagnosis', 'medications',
+          'advice', 'followUpDate', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'appointmentId', 'patientId', 'patientName', 'doctorId',
+          'doctorName', 'doctorSpecialty', 'diagnosis', 'medications',
+          'advice', 'followUpDate', 'createdAt', 'updatedAt'
+        ])
+        && exists(doctorPath)
+        && get(doctorPath).data.verificationStatus == 'approved'
+        && data.doctorId == request.auth.uid
+        && data.appointmentId == appointmentId
+        && exists(appointmentPath)
+        && get(appointmentPath).data.doctorId == request.auth.uid
+        && data.patientId == get(appointmentPath).data.patientId
+        && data.patientName == get(appointmentPath).data.patientName
+        && data.doctorName == get(appointmentPath).data.doctorName
+        && data.doctorSpecialty == get(appointmentPath).data.doctorSpecialty
+        && get(appointmentPath).data.status in ['accepted', 'completed']
+        && data.patientName is string
+        && data.patientName.size() <= 120
+        && data.doctorName is string
+        && data.doctorName.size() <= 120
+        && data.doctorSpecialty is string
+        && data.doctorSpecialty.size() <= 120
+        && data.diagnosis is string
+        && data.diagnosis.size() <= 1000
+        && data.medications is list
+        && data.medications.size() <= 50
+        && data.advice is string
+        && data.advice.size() <= 2000
+        && data.followUpDate is string
+        && data.followUpDate.size() <= 100
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDoctorRatingUpdate(doctorId) {
+      let reviewId = request.resource.data.lastReviewId;
+      let reviewPath = /databases/$(database)/documents/reviews/$(reviewId);
+      let review = getAfter(reviewPath).data;
+      let oldCount = resource.data.get('ratingCount', 0);
+      let oldAverage = resource.data.get('averageRating', 0);
+      let expectedAverage = (oldAverage * oldCount + review.rating) / (oldCount + 1);
+      return review.patientId == request.auth.uid
+        && review.doctorId == doctorId
+        && oldCount is int
+        && oldCount >= 0
+        && oldAverage is number
+        && review.rating is int
+        && review.rating >= 1
+        && review.rating <= 5
+        && request.resource.data.ratingCount is int
+        && request.resource.data.ratingCount == oldCount + 1
+        && request.resource.data.averageRating is number
+        && request.resource.data.averageRating >= 1
+        && request.resource.data.averageRating <= 5
+        && request.resource.data.averageRating >= expectedAverage - 0.005
+        && request.resource.data.averageRating <= expectedAverage + 0.005
+        && request.resource.data.updatedAt is timestamp;
     }
 
     // Trusted admin registry: managed exclusively via Firebase Console / Admin SDK.
@@ -260,28 +348,30 @@ service cloud.firestore {
 
       allow update: if (
         isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'verificationStatus', 'reviewNote', 'reviewedAt', 'updatedAt'
+        ])
+        && request.resource.data.diff(resource.data).affectedKeys().hasAll([
+          'verificationStatus', 'reviewedAt', 'updatedAt'
+        ])
         && (!('verificationStatus' in request.resource.data.diff(resource.data).affectedKeys())
             || request.resource.data.verificationStatus in ['pending', 'approved', 'rejected'])
         && (!('reviewNote' in request.resource.data.diff(resource.data).affectedKeys())
             || (request.resource.data.reviewNote is string && request.resource.data.reviewNote.size() <= 1000))
+        && request.resource.data.reviewedAt is timestamp
+        && request.resource.data.updatedAt is timestamp
       ) || (
         isOwner(doctorId) && isValidDoctorOwnerUpdate()
       ) || (
         // Allow rating summary update solely in the same transaction as a verified review creation.
         isSignedIn()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'ratingCount', 'averageRating', 'rating', 'lastReviewId', 'updatedAt'
+          'ratingCount', 'averageRating', 'lastReviewId', 'updatedAt'
         ])
         && request.resource.data.lastReviewId is string
         && !exists(/databases/$(database)/documents/reviews/$(request.resource.data.lastReviewId))
         && existsAfter(/databases/$(database)/documents/reviews/$(request.resource.data.lastReviewId))
-        && getAfter(/databases/$(database)/documents/reviews/$(request.resource.data.lastReviewId)).data.patientId == request.auth.uid
-        && getAfter(/databases/$(database)/documents/reviews/$(request.resource.data.lastReviewId)).data.doctorId == doctorId
-        && request.resource.data.ratingCount is int
-        && request.resource.data.ratingCount == resource.data.get('ratingCount', 0) + 1
-        && request.resource.data.averageRating is number
-        && request.resource.data.averageRating >= 1
-        && request.resource.data.averageRating <= 5
+        && isValidDoctorRatingUpdate(doctorId)
       );
 
       allow delete: if false;
@@ -298,13 +388,56 @@ service cloud.firestore {
       allow create: if isSignedIn()
         && request.resource.data.patientId == request.auth.uid
         && request.resource.data.status == 'pending'
-        && (!('paymentStatus' in request.resource.data) || request.resource.data.paymentStatus == 'unpaid')
         && request.resource.data.keys().hasAll([
-          'patientId', 'patientEmail', 'doctorId', 'doctorName', 'appointmentDate', 'appointmentTime', 'status'
+          'patientId', 'patientName', 'patientEmail', 'patientPhone',
+          'doctorId', 'doctorName', 'doctorSpecialty', 'doctorHospital',
+          'doctorCity', 'clinicPhone', 'fee', 'appointmentDate', 'dateKey',
+          'appointmentTime', 'status', 'notes', 'paymentStatus', 'slotId',
+          'hasPrescription', 'hasReview', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'patientId', 'patientName', 'patientEmail', 'patientPhone',
+          'doctorId', 'doctorName', 'doctorSpecialty', 'doctorHospital',
+          'doctorCity', 'clinicPhone', 'fee', 'appointmentDate', 'dateKey',
+          'appointmentTime', 'status', 'notes', 'paymentStatus', 'slotId',
+          'hasPrescription', 'hasReview', 'createdAt', 'updatedAt'
         ])
         && request.resource.data.doctorId is string
-        && exists(/databases/$(database)/documents/doctors/$(request.resource.data.doctorId))
-        && get(/databases/$(database)/documents/doctors/$(request.resource.data.doctorId)).data.verificationStatus == 'approved';
+        && request.resource.data.patientName is string
+        && request.resource.data.patientName.size() <= 120
+        && request.resource.data.patientEmail is string
+        && request.resource.data.patientEmail.size() <= 254
+        && request.resource.data.patientPhone is string
+        && request.resource.data.patientPhone.size() <= 40
+        && request.resource.data.doctorName is string
+        && request.resource.data.doctorSpecialty is string
+        && request.resource.data.doctorHospital is string
+        && request.resource.data.doctorCity is string
+        && request.resource.data.clinicPhone is string
+        && request.resource.data.fee is string
+        && request.resource.data.appointmentDate is timestamp
+        && request.resource.data.dateKey is string
+        && request.resource.data.appointmentTime is string
+        && request.resource.data.notes is string
+        && request.resource.data.notes.size() <= 2000
+        && request.resource.data.paymentStatus == 'unpaid'
+        && request.resource.data.slotId is string
+        && request.resource.data.slotId == canonicalSlotId(
+          request.resource.data.doctorId,
+          request.resource.data.dateKey,
+          request.resource.data.appointmentTime
+        )
+        && request.resource.data.hasPrescription == false
+        && request.resource.data.hasReview == false
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp
+        && isValidBookingDoctor(request.resource.data.doctorId)
+        && existsAfter(/databases/$(database)/documents/appointment_slots/$(request.resource.data.slotId))
+        && getAfter(/databases/$(database)/documents/appointment_slots/$(request.resource.data.slotId)).data.doctorId == request.resource.data.doctorId
+        && getAfter(/databases/$(database)/documents/appointment_slots/$(request.resource.data.slotId)).data.appointmentId == appointmentId
+        && getAfter(/databases/$(database)/documents/appointment_slots/$(request.resource.data.slotId)).data.dateKey == request.resource.data.dateKey
+        && getAfter(/databases/$(database)/documents/appointment_slots/$(request.resource.data.slotId)).data.appointmentTime == request.resource.data.appointmentTime
+        && getAfter(/databases/$(database)/documents/appointment_slots/$(request.resource.data.slotId)).data.status == 'booked';
 
       allow update: if (
         // Assigned doctor accepts or rejects a pending appointment, without tampering with ownership/fee/payment.
@@ -315,6 +448,9 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'status', 'rejectionReason', 'updatedAt'
         ])
+        && (!('rejectionReason' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.rejectionReason is string && request.resource.data.rejectionReason.size() <= 500))
+        && request.resource.data.updatedAt is timestamp
       ) || (
         // Assigned doctor marks an accepted appointment completed.
         isSignedIn()
@@ -322,6 +458,7 @@ service cloud.firestore {
         && resource.data.status == 'accepted'
         && request.resource.data.status == 'completed'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.updatedAt is timestamp
       ) || (
         // Assigned doctor marks prescription issued on an accepted or completed appointment.
         isSignedIn()
@@ -329,6 +466,11 @@ service cloud.firestore {
         && resource.data.status in ['accepted', 'completed']
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hasPrescription', 'updatedAt'])
         && request.resource.data.hasPrescription == true
+        && request.resource.data.updatedAt is timestamp
+        && existsAfter(/databases/$(database)/documents/prescriptions/$(appointmentId))
+        && getAfter(/databases/$(database)/documents/prescriptions/$(appointmentId)).data.appointmentId == appointmentId
+        && getAfter(/databases/$(database)/documents/prescriptions/$(appointmentId)).data.patientId == resource.data.patientId
+        && getAfter(/databases/$(database)/documents/prescriptions/$(appointmentId)).data.doctorId == resource.data.doctorId
       ) || (
         // Patient cancels their own pending or accepted appointment.
         isSignedIn()
@@ -338,6 +480,10 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'status', 'cancelledBy', 'cancellationReason', 'updatedAt'
         ])
+        && request.resource.data.cancelledBy == 'patient'
+        && (!('cancellationReason' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.cancellationReason is string && request.resource.data.cancellationReason.size() <= 500))
+        && request.resource.data.updatedAt is timestamp
       ) || (
         // Patient reschedules their own pending or accepted appointment (returns to pending).
         isSignedIn()
@@ -347,6 +493,24 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'appointmentDate', 'dateKey', 'appointmentTime', 'slotId', 'status', 'rescheduledFrom', 'updatedAt'
         ])
+        && request.resource.data.appointmentDate is timestamp
+        && request.resource.data.dateKey is string
+        && request.resource.data.appointmentTime is string
+        && request.resource.data.slotId is string
+        && isValidBookingDoctor(resource.data.doctorId)
+        && request.resource.data.slotId == canonicalSlotId(
+          resource.data.doctorId,
+          request.resource.data.dateKey,
+          request.resource.data.appointmentTime
+        )
+        && request.resource.data.rescheduledFrom is string
+        && request.resource.data.updatedAt is timestamp
+        && existsAfter(/databases/$(database)/documents/appointment_slots/$(request.resource.data.slotId))
+        && getAfter(/databases/$(database)/documents/appointment_slots/$(request.resource.data.slotId)).data.doctorId == resource.data.doctorId
+        && getAfter(/databases/$(database)/documents/appointment_slots/$(request.resource.data.slotId)).data.appointmentId == appointmentId
+        && getAfter(/databases/$(database)/documents/appointment_slots/$(request.resource.data.slotId)).data.dateKey == request.resource.data.dateKey
+        && getAfter(/databases/$(database)/documents/appointment_slots/$(request.resource.data.slotId)).data.appointmentTime == request.resource.data.appointmentTime
+        && getAfter(/databases/$(database)/documents/appointment_slots/$(request.resource.data.slotId)).data.status == 'booked'
       ) || (
         // Patient marks appointment reviewed after creating reviews/{appointmentId}.
         isSignedIn()
@@ -354,6 +518,11 @@ service cloud.firestore {
         && resource.data.status in ['accepted', 'completed']
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hasReview', 'updatedAt'])
         && request.resource.data.hasReview == true
+        && request.resource.data.updatedAt is timestamp
+        && existsAfter(/databases/$(database)/documents/reviews/$(appointmentId))
+        && getAfter(/databases/$(database)/documents/reviews/$(appointmentId)).data.appointmentId == appointmentId
+        && getAfter(/databases/$(database)/documents/reviews/$(appointmentId)).data.patientId == request.auth.uid
+        && getAfter(/databases/$(database)/documents/reviews/$(appointmentId)).data.doctorId == resource.data.doctorId
       ) || (
         // Admin can cancel appointments without forging payment completion.
         isAdmin()
@@ -361,6 +530,30 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'status', 'cancelledBy', 'cancellationReason', 'updatedAt'
         ])
+        && request.resource.data.cancelledBy == 'admin'
+        && (!('cancellationReason' in request.resource.data.diff(resource.data).affectedKeys())
+            || (request.resource.data.cancellationReason is string && request.resource.data.cancellationReason.size() <= 500))
+        && request.resource.data.updatedAt is timestamp
+      ) || (
+        // Assigned doctor or trusted admin records clinic consultation fee settlement.
+        ((isSignedIn() && resource.data.doctorId == request.auth.uid) || isAdmin())
+        && resource.data.status in ['accepted', 'completed']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'paymentStatus', 'paymentMethod', 'paymentReference', 'paidAmount', 'paidAt', 'collectedBy', 'updatedAt'
+        ])
+        && request.resource.data.diff(resource.data).affectedKeys().hasAll([
+          'paymentStatus', 'paymentMethod', 'paidAmount', 'paidAt', 'collectedBy', 'updatedAt'
+        ])
+        && request.resource.data.paymentStatus == 'paid'
+        && (!('paymentMethod' in request.resource.data) || (request.resource.data.paymentMethod is string && request.resource.data.paymentMethod.size() <= 60))
+        && (!('paymentReference' in request.resource.data) || (request.resource.data.paymentReference is string && request.resource.data.paymentReference.size() <= 120))
+        && request.resource.data.paidAmount is string
+        && request.resource.data.paidAmount.size() > 0
+        && request.resource.data.paidAmount.size() <= 40
+        && request.resource.data.collectedBy is string
+        && request.resource.data.collectedBy.size() <= 120
+        && request.resource.data.paidAt is timestamp
+        && request.resource.data.updatedAt is timestamp
       );
 
       allow delete: if false;
@@ -371,55 +564,125 @@ service cloud.firestore {
       allow read: if isSignedIn();
 
       allow create: if isSignedIn()
-        && request.resource.data.patientId == request.auth.uid
         && request.resource.data.status == 'booked'
         && request.resource.data.keys().hasAll([
-          'doctorId', 'patientId', 'appointmentId', 'dateKey', 'appointmentTime', 'status'
+          'doctorId', 'appointmentId', 'dateKey',
+          'appointmentTime', 'status', 'createdAt'
         ])
-        && !exists(/databases/$(database)/documents/appointment_slots/$(slotId));
+        && request.resource.data.keys().hasOnly([
+          'doctorId', 'appointmentId', 'dateKey',
+          'appointmentTime', 'status', 'createdAt'
+        ])
+        && request.resource.data.doctorId is string
+        && request.resource.data.appointmentId is string
+        && request.resource.data.dateKey is string
+        && request.resource.data.appointmentTime is string
+        && slotId == canonicalSlotId(
+          request.resource.data.doctorId,
+          request.resource.data.dateKey,
+          request.resource.data.appointmentTime
+        )
+        && request.resource.data.createdAt is timestamp
+        && !exists(/databases/$(database)/documents/appointment_slots/$(slotId))
+        && existsAfter(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId))
+        && getAfter(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.patientId == request.auth.uid
+        && getAfter(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.doctorId == request.resource.data.doctorId
+        && getAfter(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.slotId == slotId
+        && getAfter(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.dateKey == request.resource.data.dateKey
+        && getAfter(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.appointmentTime == request.resource.data.appointmentTime
+        && getAfter(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.status == 'pending';
 
       allow update: if false;
 
-      allow delete: if isAdmin()
-        || (isSignedIn() && (
-          resource.data.patientId == request.auth.uid ||
-          resource.data.doctorId == request.auth.uid
-        ));
+      allow delete: if isSignedIn()
+        && resource.data.appointmentId is string
+        && existsAfter(/databases/$(database)/documents/appointments/$(resource.data.appointmentId))
+        && (
+          (
+            isAdmin()
+            || getAfter(/databases/$(database)/documents/appointments/$(resource.data.appointmentId)).data.patientId == request.auth.uid
+            || getAfter(/databases/$(database)/documents/appointments/$(resource.data.appointmentId)).data.doctorId == request.auth.uid
+          )
+          && (
+            getAfter(/databases/$(database)/documents/appointments/$(resource.data.appointmentId)).data.status in ['cancelled', 'rejected']
+            ||
+            (
+              getAfter(/databases/$(database)/documents/appointments/$(resource.data.appointmentId)).data.status == 'pending'
+              && getAfter(/databases/$(database)/documents/appointments/$(resource.data.appointmentId)).data.slotId != slotId
+              && 'rescheduledFrom' in getAfter(/databases/$(database)/documents/appointments/$(resource.data.appointmentId)).data
+            )
+          )
+        );
     }
 
     // Digital prescriptions (doc ID == appointmentId).
     match /prescriptions/{appointmentId} {
-      allow read: if isAdmin()
+      allow get: if isAdmin()
+        || (isSignedIn() && (
+          (
+            exists(/databases/$(database)/documents/prescriptions/$(appointmentId))
+            && (
+              resource.data.patientId == request.auth.uid ||
+              resource.data.doctorId == request.auth.uid
+            )
+          ) || (
+            !exists(/databases/$(database)/documents/prescriptions/$(appointmentId))
+            && exists(/databases/$(database)/documents/appointments/$(appointmentId))
+            && (
+              get(/databases/$(database)/documents/appointments/$(appointmentId)).data.patientId == request.auth.uid ||
+              get(/databases/$(database)/documents/appointments/$(appointmentId)).data.doctorId == request.auth.uid
+            )
+          )
+        ));
+
+      allow list: if isAdmin()
         || (isSignedIn() && (
           resource.data.patientId == request.auth.uid ||
           resource.data.doctorId == request.auth.uid
         ));
 
-      allow create, update: if isSignedIn()
-        && request.resource.data.doctorId == request.auth.uid
-        && request.resource.data.appointmentId == appointmentId
-        && exists(/databases/$(database)/documents/appointments/$(appointmentId))
-        && get(/databases/$(database)/documents/appointments/$(appointmentId)).data.doctorId == request.auth.uid
-        && request.resource.data.patientId == get(/databases/$(database)/documents/appointments/$(appointmentId)).data.patientId
-        && get(/databases/$(database)/documents/appointments/$(appointmentId)).data.status in ['accepted', 'completed'];
+      allow create: if isSignedIn()
+        && isValidPrescription(appointmentId)
+        && request.resource.data.createdAt is timestamp
+        && !exists(/databases/$(database)/documents/prescriptions/$(appointmentId));
+
+      allow update: if isSignedIn()
+        && isValidPrescription(appointmentId)
+        && request.resource.data.createdAt == resource.data.createdAt;
 
       allow delete: if false;
     }
 
     // Patient reviews (doc ID == appointmentId).
     match /reviews/{appointmentId} {
-      allow read: if true;
+      allow read: if isSignedIn();
 
       allow create: if isSignedIn()
+        && request.resource.data.keys().hasAll([
+          'appointmentId', 'doctorId', 'patientId', 'patientName',
+          'rating', 'comment', 'createdAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'appointmentId', 'doctorId', 'patientId', 'patientName',
+          'rating', 'comment', 'createdAt'
+        ])
         && request.resource.data.patientId == request.auth.uid
         && request.resource.data.appointmentId == appointmentId
+        && request.resource.data.patientName is string
+        && request.resource.data.patientName.size() <= 120
         && request.resource.data.rating is int
         && request.resource.data.rating >= 1
         && request.resource.data.rating <= 5
+        && request.resource.data.comment is string
+        && request.resource.data.comment.size() <= 2000
+        && request.resource.data.createdAt is timestamp
         && !exists(/databases/$(database)/documents/reviews/$(appointmentId))
         && exists(/databases/$(database)/documents/appointments/$(appointmentId))
         && get(/databases/$(database)/documents/appointments/$(appointmentId)).data.patientId == request.auth.uid
-        && get(/databases/$(database)/documents/appointments/$(appointmentId)).data.status in ['accepted', 'completed'];
+        && get(/databases/$(database)/documents/appointments/$(appointmentId)).data.doctorId == request.resource.data.doctorId
+        && get(/databases/$(database)/documents/appointments/$(appointmentId)).data.patientName == request.resource.data.patientName
+        && get(/databases/$(database)/documents/appointments/$(appointmentId)).data.status in ['accepted', 'completed']
+        && getAfter(/databases/$(database)/documents/appointments/$(appointmentId)).data.hasReview == true;
 
       allow update, delete: if false;
     }
@@ -431,9 +694,76 @@ service cloud.firestore {
       allow create: if isSignedIn()
         && request.resource.data.senderId == request.auth.uid
         && request.resource.data.keys().hasAll([
-          'recipientId', 'senderId', 'title', 'body', 'type', 'isRead'
+          'recipientId', 'senderId', 'title', 'body', 'type',
+          'appointmentId', 'isRead', 'createdAt'
         ])
-        && request.resource.data.isRead == false;
+        && request.resource.data.keys().hasOnly([
+          'recipientId', 'senderId', 'title', 'body', 'type',
+          'appointmentId', 'isRead', 'createdAt'
+        ])
+        && request.resource.data.recipientId is string
+        && request.resource.data.title is string
+        && request.resource.data.title.size() <= 160
+        && request.resource.data.body is string
+        && request.resource.data.body.size() <= 2000
+        && request.resource.data.type is string
+        && request.resource.data.appointmentId is string
+        && request.resource.data.isRead == false
+        && request.resource.data.createdAt is timestamp
+        && exists(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId))
+        && (
+          (
+            request.resource.data.type == 'booking_request'
+            && get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.status == 'pending'
+            && get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.patientId == request.auth.uid
+            && request.resource.data.recipientId == get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.doctorId
+          ) || (
+            request.resource.data.type == 'appointment_rescheduled'
+            && get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.status == 'pending'
+            && get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.patientId == request.auth.uid
+            && request.resource.data.recipientId == get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.doctorId
+          ) || (
+            request.resource.data.type == 'appointment_accepted'
+            && get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.status == 'accepted'
+            && get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.doctorId == request.auth.uid
+            && request.resource.data.recipientId == get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.patientId
+          ) || (
+            request.resource.data.type == 'appointment_rejected'
+            && get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.status == 'rejected'
+            && get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.doctorId == request.auth.uid
+            && request.resource.data.recipientId == get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.patientId
+          ) || (
+            request.resource.data.type == 'appointment_completed'
+            && get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.status == 'completed'
+            && get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.doctorId == request.auth.uid
+            && request.resource.data.recipientId == get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.patientId
+          ) || (
+            request.resource.data.type == 'prescription_added'
+            && get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.hasPrescription == true
+            && get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.doctorId == request.auth.uid
+            && request.resource.data.recipientId == get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.patientId
+            && exists(/databases/$(database)/documents/prescriptions/$(request.resource.data.appointmentId))
+            && get(/databases/$(database)/documents/prescriptions/$(request.resource.data.appointmentId)).data.doctorId == request.auth.uid
+          ) || (
+            request.resource.data.type == 'payment_recorded'
+            && get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.paymentStatus == 'paid'
+            && request.resource.data.recipientId == get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.patientId
+            && (
+              get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.doctorId == request.auth.uid
+              || isAdmin()
+            )
+          ) || (
+            request.resource.data.type == 'appointment_cancelled'
+            && get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.cancelledBy == 'patient'
+            && get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.patientId == request.auth.uid
+            && request.resource.data.recipientId == get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.doctorId
+          ) || (
+            request.resource.data.type == 'appointment_cancelled'
+            && isAdmin()
+            && get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.cancelledBy == 'admin'
+            && request.resource.data.recipientId == get(/databases/$(database)/documents/appointments/$(request.resource.data.appointmentId)).data.patientId
+          )
+        );
 
       allow update: if isSignedIn()
         && resource.data.recipientId == request.auth.uid

@@ -4,6 +4,7 @@ import '../../models/appointment.dart';
 import '../../services/firestore_service.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
+import '../../widgets/carepoint_animations.dart';
 import '../../widgets/carepoint_widgets.dart';
 
 class ReviewDialog extends StatefulWidget {
@@ -126,7 +127,7 @@ class _ReviewDialogState extends State<ReviewDialog> {
   }
 }
 
-class BillingHistoryScreen extends StatelessWidget {
+class BillingHistoryScreen extends StatefulWidget {
   final String patientId;
   final FirestoreService firestoreService;
 
@@ -137,14 +138,24 @@ class BillingHistoryScreen extends StatelessWidget {
   });
 
   @override
+  State<BillingHistoryScreen> createState() => _BillingHistoryScreenState();
+}
+
+class _BillingHistoryScreenState extends State<BillingHistoryScreen> {
+  String _filter = 'all';
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Consultation Fees & Billing')),
       body: StreamBuilder<List<AppointmentRecord>>(
-        stream: firestoreService.streamPatientAppointments(patientId),
+        stream: widget.firestoreService.streamPatientAppointments(
+          widget.patientId,
+        ),
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+          if (snapshot.connectionState == ConnectionState.waiting &&
+              !snapshot.hasData) {
+            return const ListCardSkeleton(count: 3);
           }
           final items = snapshot.data ?? const <AppointmentRecord>[];
           if (items.isEmpty) {
@@ -154,87 +165,278 @@ class BillingHistoryScreen extends StatelessWidget {
                 child: EmptyStateCard(
                   icon: Icons.receipt_long_outlined,
                   title: 'No billing records yet',
-                  message: 'Saved consultation fees and payment statuses for your bookings will appear here.',
+                  message: 'Saved consultation fees and payment receipts for your bookings will appear here.',
                 ),
               ),
             );
           }
 
+          double paidTotal = 0;
+          double pendingTotal = 0;
+          int paidCount = 0;
+          int unpaidCount = 0;
+
+          for (final appt in items) {
+            if (appt.isPaid) {
+              paidCount++;
+              paidTotal +=
+                  FeeHelper.parseNumericFee(
+                    appt.paidAmount.isNotEmpty ? appt.paidAmount : appt.rawFee,
+                  ) ??
+                  0;
+            } else if (!appt.isCancelled && !appt.isRejected) {
+              unpaidCount++;
+              pendingTotal += FeeHelper.parseNumericFee(appt.rawFee) ?? 0;
+            }
+          }
+
+          final visible = items.where((a) {
+            if (_filter == 'paid') return a.isPaid;
+            if (_filter == 'unpaid') return !a.isPaid;
+            return true;
+          }).toList();
+
           return Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 720),
+              constraints: const BoxConstraints(maxWidth: 740),
               child: ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
+                  StaggeredFadeSlide(
+                    index: 0,
+                    child: Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        gradient: AppTheme.heroGradient,
+                        borderRadius: BorderRadius.circular(22),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Fee & Payment Summary',
+                            style: TextStyle(
+                              color: AppTheme.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 18,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 10,
+                            children: [
+                              _BillingStatChip(
+                                label: 'Paid Receipts ($paidCount)',
+                                value: paidTotal > 0
+                                    ? FeeHelper.formatFee(paidTotal)
+                                    : 'PKR 0',
+                              ),
+                              _BillingStatChip(
+                                label: 'Pending Clinic ($unpaidCount)',
+                                value: pendingTotal > 0
+                                    ? FeeHelper.formatFee(pendingTotal)
+                                    : 'PKR 0',
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: AppTheme.softBlueSurface,
+                      color: AppTheme.lightGreen,
                       borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: AppTheme.primaryGreen.withValues(alpha: 0.25),
+                      ),
                     ),
                     child: const Row(
                       children: [
-                        Icon(Icons.info_outline, color: AppTheme.primaryBlue),
+                        Icon(
+                          Icons.verified_outlined,
+                          color: AppTheme.primaryGreen,
+                        ),
                         SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            'Online payment provider integration requires merchant credentials. Saved consultation fees below are settled at the clinic unless marked Paid online.',
+                            'Consultation fees are settled directly at the clinic and marked Paid by the doctor or administrator once collected.',
                             style: TextStyle(fontSize: 12.5, height: 1.4),
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 16),
-                  ...items.map((appt) {
-                    final paidOnline = appt.paymentStatus == 'paid';
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.all(14),
-                        title: Text(
-                          appt.doctorName,
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        subtitle: Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            '${ScheduleHelper.formatReadableDate(appt.appointmentDate)} • ${appt.appointmentTime}\n'
-                            'Status: ${appt.status.toUpperCase()}',
-                          ),
-                        ),
-                        trailing: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(
-                              appt.formattedFee,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: AppTheme.primaryBlue,
+                  const SizedBox(height: 14),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final entry in const {
+                          'all': 'All Visits',
+                          'paid': 'Paid',
+                          'unpaid': 'Pay at Clinic',
+                        }.entries)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: FilterChip(
+                              label: Text(entry.value),
+                              selected: _filter == entry.key,
+                              selectedColor: AppTheme.lightGreen,
+                              labelStyle: TextStyle(
+                                color: _filter == entry.key
+                                    ? AppTheme.primaryGreen
+                                    : AppTheme.darkText,
+                                fontWeight: _filter == entry.key
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
                               ),
+                              onSelected: (_) =>
+                                  setState(() => _filter = entry.key),
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              paidOnline ? 'PAID ONLINE' : 'PAY AT CLINIC',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.bold,
-                                color: paidOnline
-                                    ? AppTheme.successGreen
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  if (visible.isEmpty)
+                    const EmptyStateCard(
+                      icon: Icons.receipt_long_outlined,
+                      title: 'No matching billing records',
+                      message: 'Switch filters above to view other visits.',
+                    )
+                  else
+                    ...visible.asMap().entries.map((entry) {
+                      final appt = entry.value;
+                      final isPaid = appt.isPaid;
+                      final amountLabel = isPaid && appt.paidAmount.isNotEmpty
+                          ? FeeHelper.formatFee(appt.paidAmount)
+                          : appt.formattedFee;
+                      return StaggeredFadeSlide(
+                        index: entry.key + 1,
+                        child: Card(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          child: ListTile(
+                            contentPadding: const EdgeInsets.all(15),
+                            leading: CircleAvatar(
+                              backgroundColor: isPaid
+                                  ? AppTheme.lightGreen
+                                  : AppTheme.warningOrange.withValues(
+                                      alpha: 0.14,
+                                    ),
+                              child: Icon(
+                                isPaid
+                                    ? Icons.receipt_rounded
+                                    : Icons.payments_outlined,
+                                color: isPaid
+                                    ? AppTheme.primaryGreen
                                     : AppTheme.warningOrange,
                               ),
                             ),
-                          ],
+                            title: Text(
+                              appt.doctorName,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            subtitle: Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                '${ScheduleHelper.formatReadableDate(appt.appointmentDate)} • ${appt.appointmentTime}\n'
+                                'Visit Status: ${appt.status.toUpperCase()}'
+                                '${isPaid && appt.paymentMethod.isNotEmpty ? ' • ${appt.paymentMethod}' : ''}'
+                                '${appt.paymentReference.isNotEmpty ? '\nRef: ${appt.paymentReference}' : ''}',
+                              ),
+                            ),
+                            trailing: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  amountLabel,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: AppTheme.primaryGreen,
+                                  ),
+                                ),
+                                const SizedBox(height: 5),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isPaid
+                                        ? AppTheme.lightGreen
+                                        : AppTheme.warningOrange.withValues(
+                                            alpha: 0.14,
+                                          ),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    isPaid ? 'PAID' : 'PAY AT CLINIC',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      color: isPaid
+                                          ? AppTheme.primaryGreen
+                                          : AppTheme.warningOrange,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                      ),
-                    );
-                  }),
+                      );
+                    }),
                 ],
               ),
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _BillingStatChip extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _BillingStatChip({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppTheme.white.withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            value,
+            style: const TextStyle(
+              color: AppTheme.white,
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            style: TextStyle(
+              color: AppTheme.white.withValues(alpha: 0.85),
+              fontSize: 11.5,
+            ),
+          ),
+        ],
       ),
     );
   }

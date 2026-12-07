@@ -190,7 +190,15 @@ class _RescheduleScreenState extends State<RescheduleScreen> {
                                           : (_) => setState(
                                               () => selectedTime = slot,
                                             ),
-                                      selectedColor: AppTheme.softBlueSurface,
+                                      selectedColor: AppTheme.lightGreen,
+                                      labelStyle: TextStyle(
+                                        color: selected
+                                            ? AppTheme.primaryGreen
+                                            : AppTheme.darkText,
+                                        fontWeight: selected
+                                            ? FontWeight.bold
+                                            : FontWeight.normal,
+                                      ),
                                     );
                                   }).toList(),
                                 );
