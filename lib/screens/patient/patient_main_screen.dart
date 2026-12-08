@@ -340,8 +340,8 @@ class _MainScreenState extends State<MainScreen> {
             label: 'Home',
           ),
           NavigationDestination(
-            icon: Icon(Icons.medical_services_outlined),
-            selectedIcon: Icon(Icons.medical_services),
+            icon: Icon(Icons.person_search_outlined),
+            selectedIcon: Icon(Icons.person_search_rounded),
             label: 'Doctors',
           ),
           NavigationDestination(
@@ -351,7 +351,7 @@ class _MainScreenState extends State<MainScreen> {
           ),
           NavigationDestination(
             icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person),
+            selectedIcon: Icon(Icons.person_rounded),
             label: 'Profile',
           ),
         ],

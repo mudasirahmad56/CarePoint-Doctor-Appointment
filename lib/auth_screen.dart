@@ -6,6 +6,7 @@ import 'theme/app_theme.dart';
 import 'services/doctor_personal_info_service.dart';
 import 'utils/formatters.dart';
 import 'widgets/carepoint_animations.dart';
+import 'widgets/carepoint_branding.dart';
 
 class RoleSelectionScreen extends StatelessWidget {
   const RoleSelectionScreen({super.key});
@@ -101,7 +102,7 @@ class RoleSelectionScreen extends StatelessWidget {
                   StaggeredFadeSlide(
                     index: 1,
                     child: _RoleCard(
-                      icon: Icons.person_rounded,
+                      role: CarePointRole.patient,
                       title: 'Continue as Patient',
                       description: 'Find doctors, explore clinics and book appointments.',
                       badge: 'Patients',
@@ -112,7 +113,7 @@ class RoleSelectionScreen extends StatelessWidget {
                   StaggeredFadeSlide(
                     index: 2,
                     child: _RoleCard(
-                      icon: Icons.medical_services_rounded,
+                      role: CarePointRole.doctor,
                       title: 'Continue as Doctor',
                       description: 'Register your professional profile, clinic schedule and manage requests.',
                       badge: 'Practitioners',
@@ -123,11 +124,10 @@ class RoleSelectionScreen extends StatelessWidget {
                   StaggeredFadeSlide(
                     index: 3,
                     child: _RoleCard(
-                      icon: Icons.admin_panel_settings_rounded,
+                      role: CarePointRole.admin,
                       title: 'Admin Login',
                       description: 'Access the administration dashboard and manage platform verification.',
                       badge: 'Console',
-                      accentColor: AppTheme.mutedBlue,
                       onTap: () => openAuth(context, 'admin'),
                     ),
                   ),
@@ -148,24 +148,24 @@ class RoleSelectionScreen extends StatelessWidget {
 }
 
 class _RoleCard extends StatelessWidget {
-  final IconData icon;
+  final CarePointRole role;
   final String title;
   final String description;
   final String badge;
-  final Color accentColor;
   final VoidCallback onTap;
 
   const _RoleCard({
-    required this.icon,
+    required this.role,
     required this.title,
     required this.description,
     required this.badge,
-    this.accentColor = AppTheme.primaryGreen,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    final accentColor = role.colors.last;
+
     return AnimatedScaleTap(
       onTap: onTap,
       child: Material(
@@ -190,17 +190,7 @@ class _RoleCard extends StatelessWidget {
             ),
             child: Row(
               children: [
-                Container(
-                  height: 58,
-                  width: 58,
-                  decoration: BoxDecoration(
-                    color: accentColor == AppTheme.primaryGreen
-                        ? AppTheme.lightGreen
-                        : accentColor.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Icon(icon, color: accentColor, size: 29),
-                ),
+                CarePointRoleMark(role: role, size: 58, iconSize: 29),
                 const SizedBox(width: 16),
                 Expanded(
                   child: Column(
@@ -212,9 +202,7 @@ class _RoleCard extends StatelessWidget {
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: accentColor == AppTheme.primaryGreen
-                              ? AppTheme.lightGreen
-                              : accentColor.withValues(alpha: 0.12),
+                          color: role.colors.first.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
@@ -623,11 +611,22 @@ class _AuthScreenState extends State<AuthScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Center(
-                            child: const CarePointLogoAsset(
-                              size: 76,
-                              cornerRadius: 19,
-                            ),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const CarePointLogoAsset(
+                                size: 68,
+                                cornerRadius: 18,
+                              ),
+                              const SizedBox(width: 14),
+                              CarePointRoleMark(
+                                role: CarePointRole.fromAccountType(
+                                  widget.accountType,
+                                ),
+                                size: 54,
+                                iconSize: 28,
+                              ),
+                            ],
                           ),
                           const SizedBox(height: 16),
                           Text(

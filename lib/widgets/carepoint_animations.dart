@@ -234,14 +234,36 @@ class _PulsingMedicalEmblemState extends State<PulsingMedicalEmblem>
   }
 }
 
-/// Animated CarePoint splash / startup loading screen in healthcare green palette.
-class CarePointSplashScreen extends StatelessWidget {
+/// Animated CarePoint loading screen shown while the existing AuthGate resolves.
+class CarePointSplashScreen extends StatefulWidget {
   final String subtitle;
 
   const CarePointSplashScreen({
     super.key,
-    this.subtitle = 'Connecting your care securely...',
+    this.subtitle = 'Your Health, Our Priority',
   });
+
+  @override
+  State<CarePointSplashScreen> createState() => _CarePointSplashScreenState();
+}
+
+class _CarePointSplashScreenState extends State<CarePointSplashScreen>
+    with TickerProviderStateMixin {
+  late final AnimationController _glowController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1800),
+  )..repeat(reverse: true);
+  late final AnimationController _rotationController = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 9),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _glowController.dispose();
+    _rotationController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -251,20 +273,67 @@ class CarePointSplashScreen extends StatelessWidget {
         child: SafeArea(
           child: Center(
             child: TweenAnimationBuilder<double>(
-              tween: Tween<double>(begin: 0.92, end: 1.0),
-              duration: const Duration(milliseconds: 420),
+              tween: Tween<double>(begin: 0.88, end: 1.0),
+              duration: const Duration(milliseconds: 600),
               curve: Curves.easeOutCubic,
               builder: (context, value, child) {
                 return Opacity(
-                  opacity: ((value - 0.92) / 0.08).clamp(0.0, 1.0),
+                  opacity: ((value - 0.88) / 0.12).clamp(0.0, 1.0),
                   child: Transform.scale(scale: value, child: child),
                 );
               },
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const CarePointLogoAsset(size: 112, cornerRadius: 28),
-                  const SizedBox(height: 20),
+                  AnimatedBuilder(
+                    animation: _glowController,
+                    builder: (context, child) {
+                      final pulse = _glowController.value;
+                      return Transform.scale(
+                        scale: 0.98 + (pulse * 0.035),
+                        child: Container(
+                          width: 154,
+                          height: 154,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppTheme.white.withValues(
+                                  alpha: 0.08 + (pulse * 0.13),
+                                ),
+                                blurRadius: 18 + (pulse * 16),
+                                spreadRadius: 1 + (pulse * 4),
+                              ),
+                            ],
+                          ),
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              RotationTransition(
+                                turns: _rotationController,
+                                child: SizedBox(
+                                  width: 148,
+                                  height: 148,
+                                  child: CircularProgressIndicator(
+                                    value: 0.72,
+                                    strokeWidth: 1.5,
+                                    color: AppTheme.white.withValues(
+                                      alpha: 0.32,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const CarePointLogoAsset(
+                                size: 112,
+                                cornerRadius: 28,
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 24),
                   const Text(
                     'CarePoint',
                     style: TextStyle(
@@ -274,9 +343,9 @@ class CarePointSplashScreen extends StatelessWidget {
                       letterSpacing: -0.4,
                     ),
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 7),
                   Text(
-                    subtitle,
+                    widget.subtitle,
                     style: TextStyle(
                       color: AppTheme.white.withValues(alpha: 0.86),
                       fontSize: 14,
@@ -287,7 +356,7 @@ class CarePointSplashScreen extends StatelessWidget {
                     width: 28,
                     height: 28,
                     child: CircularProgressIndicator(
-                      strokeWidth: 2.5,
+                      strokeWidth: 2,
                       color: AppTheme.white,
                     ),
                   ),

@@ -12,6 +12,7 @@ import '../../utils/formatters.dart';
 import '../../utils/phone_launcher.dart';
 import '../../widgets/appointment_detail_sheet.dart';
 import '../../widgets/carepoint_animations.dart';
+import '../../widgets/carepoint_branding.dart';
 import '../../widgets/carepoint_widgets.dart';
 import '../../widgets/profile_photo_picker.dart';
 import '../shared/notifications_screen.dart';
@@ -149,9 +150,16 @@ class _DoctorDashboardState extends State<DoctorDashboard> {
     return Scaffold(
       backgroundColor: AppTheme.backgroundColor,
       appBar: AppBar(
-        title: const Text(
-          'Doctor Dashboard',
-          style: TextStyle(fontWeight: FontWeight.bold),
+        title: const Row(
+          children: [
+            CarePointRoleMark(
+              role: CarePointRole.doctor,
+              size: 34,
+              iconSize: 19,
+            ),
+            SizedBox(width: 10),
+            Text('Doctor Dashboard'),
+          ],
         ),
         actions: [
           StreamBuilder<List<AppNotification>>(

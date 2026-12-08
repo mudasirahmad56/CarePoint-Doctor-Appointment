@@ -11,6 +11,7 @@ import '../../utils/formatters.dart';
 import '../../utils/phone_launcher.dart';
 import '../../widgets/appointment_detail_sheet.dart';
 import '../../widgets/carepoint_animations.dart';
+import '../../widgets/carepoint_branding.dart';
 import '../../widgets/carepoint_widgets.dart';
 import '../shared/role_profile_screens.dart';
 
@@ -192,9 +193,16 @@ class _AdminDashboardState extends State<AdminDashboard> {
     return Scaffold(
       backgroundColor: AppTheme.backgroundColor,
       appBar: AppBar(
-        title: const Text(
-          'Admin Dashboard',
-          style: TextStyle(fontWeight: FontWeight.bold),
+        title: const Row(
+          children: [
+            CarePointRoleMark(
+              role: CarePointRole.admin,
+              size: 34,
+              iconSize: 19,
+            ),
+            SizedBox(width: 10),
+            Text('Admin Dashboard'),
+          ],
         ),
         actions: [
           IconButton(

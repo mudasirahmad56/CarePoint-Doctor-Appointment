@@ -1,16 +1,16 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
-/// Shared CarePoint blue, teal, and purple healthcare design system.
+/// Shared CarePoint blue and purple healthcare design system.
 class AppTheme {
   AppTheme._();
 
   static const Color primaryBlue = Color(0xFF2563EB);
-  static const Color primaryNavy = Color(0xFF1E3A5F);
+  static const Color primaryNavy = Color(0xFF1D4ED8);
   static const Color doctorTeal = Color(0xFF14B8A6);
-  static const Color adminPurple = Color(0xFF8B5CF6);
+  static const Color adminPurple = Color(0xFF7C3AED);
   static const Color softBackground = Color(0xFFF8FAFC);
-  static const Color softGreen = Color(0xFFCCFBF1);
+  static const Color softGreen = Color(0xFFDBEAFE);
   static const Color warmGrey = Color(0xFFF1F5F9);
   static const Color white = Color(0xFFFFFFFF);
   static const Color offWhite = softBackground;
@@ -21,14 +21,14 @@ class AppTheme {
   static const Color lightGreen = softGreen;
   static const Color primaryDarkBlue = primaryNavy;
   static const Color primaryLightBlue = Color(0xFF60A5FA);
-  static const Color softBlueSurface = Color(0xFFEFF6FF);
+  static const Color softBlueSurface = Color(0xFFDBEAFE);
   static const Color softTealSurface = Color(0xFFCCFBF1);
-  static const Color softPurpleSurface = Color(0xFFF3E8FF);
+  static const Color softPurpleSurface = Color(0xFFEDE9FE);
 
   static const Color deepGreen = primaryNavy;
   static const Color backgroundColor = offWhite;
   static const Color surfaceColor = white;
-  static const Color darkText = Color(0xFF0F172A);
+  static const Color darkText = Color(0xFF172554);
   static const Color mutedText = Color(0xFF64748B);
   static const Color borderColor = Color(0xFFE2E8F0);
 
@@ -39,13 +39,13 @@ class AppTheme {
   static const Color errorRed = Color(0xFFDC2626);
 
   static const LinearGradient heroGradient = LinearGradient(
-    colors: [primaryBlue, doctorTeal],
+    colors: [primaryBlue, adminPurple],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static const LinearGradient deepHeroGradient = LinearGradient(
-    colors: [primaryNavy, primaryBlue, Color(0xFF14B8A6)],
+    colors: [Color(0xFF172554), primaryNavy, adminPurple],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
@@ -55,20 +55,20 @@ class AppTheme {
         ColorScheme.fromSeed(
           seedColor: primaryBlue,
           brightness: Brightness.light,
-          primary: primaryNavy,
+          primary: primaryBlue,
           onPrimary: white,
-          secondary: doctorTeal,
+          secondary: adminPurple,
           onSecondary: white,
-          tertiary: adminPurple,
+          tertiary: doctorTeal,
           onTertiary: white,
           surface: surfaceColor,
           onSurface: darkText,
           error: errorRed,
           onError: white,
         ).copyWith(
-          primary: primaryNavy,
-          secondary: doctorTeal,
-          tertiary: adminPurple,
+          primary: primaryBlue,
+          secondary: adminPurple,
+          tertiary: doctorTeal,
           surface: surfaceColor,
           onSurface: darkText,
           error: errorRed,
@@ -150,18 +150,18 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         shadowColor: darkText.withValues(alpha: 0.08),
-        indicatorColor: lightGreen,
+        indicatorColor: softPurpleSurface,
         iconTheme: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return IconThemeData(
-            color: selected ? primaryGreen : mutedText,
+            color: selected ? primaryBlue : mutedText,
             size: 23,
           );
         }),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return TextStyle(
-            color: selected ? primaryGreen : mutedText,
+            color: selected ? primaryBlue : mutedText,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             fontSize: 12,
           );

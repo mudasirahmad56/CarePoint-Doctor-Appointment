@@ -75,21 +75,21 @@ flutter_launcher_icons:
   web:
     generate: true
     image_path: "assets/logo/carepoint_logo.png"
-    background_color: "#2563EB"
-    theme_color: "#2563EB"
+    background_color: "#1D4ED8"
+    theme_color: "#1D4ED8"
   image_path: "assets/logo/carepoint_logo.png"
-  adaptive_icon_background: "#2563EB"
+  adaptive_icon_background: "#1D4ED8"
   adaptive_icon_foreground: "assets/logo/carepoint_logo.png"
   remove_alpha_ios: true
 
 flutter_native_splash:
-  color: "#2563EB"
+  color: "#1D4ED8"
   image: "assets/logo/carepoint_logo.png"
   android: true
   ios: true
   web: false
   android_12:
-    color: "#2563EB"
+    color: "#1D4ED8"
     image: "assets/logo/carepoint_logo.png"
 
   # To add assets to your application, add an assets section, like this:
